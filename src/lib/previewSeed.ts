@@ -380,4 +380,151 @@ export function seedPreviewDb(handle: Database.Database): void {
     });
     pkgTx();
   }
+
+  const cpanelSeeded = handle
+    .prepare(`SELECT value FROM settings WHERE key = 'panel.preview_cpanel_seeded'`)
+    .get() as { value: string } | undefined;
+  if (!cpanelSeeded) {
+    const cpTx = handle.transaction(() => {
+      handle
+        .prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`)
+        .run("panel.preview_cpanel_seeded", "1");
+
+      const defaultFeatures = JSON.stringify({
+        ftp_manager: true,
+        multiphp: true,
+        php_ini: true,
+        softaculous: true,
+        directory_privacy: true,
+        ip_blocker: true,
+        hotlink_protection: true,
+        custom_error_pages: true,
+        autoresponders: true,
+        spam_filter: true,
+        csr_ssl: true,
+        visitor_metrics: true,
+        file_manager: true,
+        backups: true,
+        cron_jobs: true,
+        webmail: true,
+      });
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO whm_feature_lists (name, features_json, is_default)
+           VALUES ('default', ?, 1)`,
+        )
+        .run(defaultFeatures);
+
+      const hostRow = handle
+        .prepare(`SELECT id, user_id FROM hosting_accounts WHERE domain = 'shopdemo.co.tz'`)
+        .get() as { id: number; user_id: number } | undefined;
+
+      if (hostRow) {
+        handle
+          .prepare(
+            `INSERT OR IGNORE INTO ftp_accounts
+              (user_id, hosting_id, domain, username, home_dir, quota_mb, status, password_hash)
+             VALUES (?, ?, 'shopdemo.co.tz', 'deploy@shopdemo.co.tz', '/var/www/shopdemo.co.tz/public_html', 2048, 'active', '!preview-ftp-hash!')`,
+          )
+          .run(hostRow.user_id, hostRow.id);
+
+        handle
+          .prepare(
+            `INSERT OR IGNORE INTO installed_web_apps
+              (user_id, domain, slug, label, install_path, admin_url, db_name, version, auto_upgrade, status)
+             VALUES (?, 'shopdemo.co.tz', 'wordpress', 'WordPress CMS', '/', 'https://shopdemo.co.tz/wp-admin', 'shopdemo_prod', '6.7', 1, 'active')`,
+          )
+          .run(hostRow.user_id);
+      }
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO php_domain_configs
+            (domain, php_version, memory_limit, upload_max_filesize, post_max_size, max_execution_time, max_input_vars, display_errors, opcache_enabled)
+           VALUES ('shopdemo.co.tz', '8.3', '256M', '64M', '64M', 120, 3000, 0, 1)`,
+        )
+        .run();
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO domain_web_rules
+            (domain, directory_indexing, force_https, hotlink_protection, custom_errors_json)
+           VALUES ('shopdemo.co.tz', 'off', 1, 0, ?)`,
+        )
+        .run(JSON.stringify({ "404": "<h1>Page Not Found</h1><p>Return to ShopDemo homepage.</p>" }));
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO email_spam_policies
+            (domain, enabled, threshold_score, auto_delete_score, whitelist_json, blacklist_json)
+           VALUES ('shopdemo.co.tz', 1, 5.0, 9.0, '["orders@partner.co.tz"]', '["spam-promo.invalid"]')`,
+        )
+        .run();
+    });
+    cpTx();
+  }
+
+  const edgeSeeded = handle
+    .prepare(`SELECT value FROM settings WHERE key = 'panel.preview_edge_seeded'`)
+    .get() as { value: string } | undefined;
+  if (!edgeSeeded) {
+    const edgeTx = handle.transaction(() => {
+      handle
+        .prepare(`INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)`)
+        .run("panel.preview_edge_seeded", "1");
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO edge_domain_settings
+            (domain, proxy_enabled, under_attack_mode, security_level, waf_owasp_enabled, bot_fight_enabled,
+             ddos_rate_limit_rpm, ddos_burst, cache_level, edge_cache_ttl_sec, browser_cache_ttl_sec,
+             brotli_enabled, gzip_enabled, minify_html, minify_css, minify_js, http3_quic, early_hints,
+             ssl_mode, always_use_https, hsts_enabled, min_tls_version, always_online)
+           VALUES
+            ('shopdemo.co.tz', 1, 0, 'medium', 1, 1, 180, 40, 'aggressive', 14400, 14400, 1, 1, 0, 1, 1, 1, 1, 'full_strict', 1, 1, 'TLSv1.2', 1)`,
+        )
+        .run();
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO edge_waf_rules
+            (domain, name, field, operator, value, action, priority, enabled, hits)
+           VALUES
+            ('shopdemo.co.tz', 'Protect WordPress Login Brute-Force', 'uri_path', 'starts_with', '/wp-login.php', 'js_challenge', 10, 1, 24),
+            ('shopdemo.co.tz', 'Block Known Exploit Scanners', 'user_agent', 'contains', 'sqlmap,nikto,masscan', 'block', 20, 1, 17)`,
+        )
+        .run();
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO edge_page_rules
+            (domain, url_pattern, rule_type, target_value, priority, enabled)
+           VALUES
+            ('shopdemo.co.tz', 'shopdemo.co.tz/wp-content/uploads/*', 'cache', '2592000', 1, 1),
+            ('shopdemo.co.tz', 'shopdemo.co.tz/*', 'security_header', 'X-Frame-Options: SAMEORIGIN', 2, 1)`,
+        )
+        .run();
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO edge_tunnels
+            (name, hostname, local_target, transport, tunnel_token, status)
+           VALUES
+            ('paix-origin-primary', 'shopdemo.co.tz', 'http://127.0.0.1:80', 'wireguard_mesh', 'paix_tun_9d8f42a1b3c7e650', 'active')`,
+        )
+        .run();
+
+      handle
+        .prepare(
+          `INSERT OR IGNORE INTO edge_security_events
+            (domain, client_ip, country, action, rule_name, path)
+           VALUES
+            ('shopdemo.co.tz', '185.220.101.44', 'DE', 'blocked', 'Block Known Exploit Scanners (sqlmap)', '/wp-config.php'),
+            ('shopdemo.co.tz', '45.148.10.92', 'NL', 'challenged', 'Protect WordPress Login Brute-Force', '/wp-login.php'),
+            ('shopdemo.co.tz', '196.43.210.14', 'TZ', 'cached', 'Edge Micro-Cache HIT (uploads)', '/wp-content/uploads/hero.webp')`,
+        )
+        .run();
+    });
+    edgeTx();
+  }
 }

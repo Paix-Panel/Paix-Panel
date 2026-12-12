@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, Globe, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
+import { Eye, Globe, LogIn, Pause, Play, RefreshCw, Trash2 } from "lucide-react";
 import type {
   HostCapacitySummary,
   HostingAccountView,
   ServicePackageRow,
 } from "@/lib/provisioning";
+import { impersonateUserAction } from "@/server-actions/auth";
 import {
   deleteHostingAction,
   provisionHostingAction,
@@ -365,6 +366,19 @@ export default function HostingSuperAdminClient({
                   </td>
                   <td style={{ padding: "10px", textAlign: "right" }}>
                     <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                      <button
+                        type="button"
+                        className={pageStyles.btn}
+                        disabled={mutating}
+                        onClick={() =>
+                          startMutate(async () => {
+                            await impersonateUserAction(acc.user_id);
+                          })
+                        }
+                      >
+                        <LogIn size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
+                        cPanel
+                      </button>
                       <button
                         type="button"
                         className={pageStyles.btnGhost}

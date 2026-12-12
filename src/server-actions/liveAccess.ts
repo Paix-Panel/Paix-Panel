@@ -40,6 +40,7 @@ export type LiveSyncActionResult =
     };
 
 const VALID_PROVIDERS: readonly NoIpProvider[] = [
+  "paix_self_edge",
   "noip",
   "cloudflare_ddns",
   "cloudflare_tunnel",
@@ -108,7 +109,12 @@ export async function saveLiveAccessAction(
   const syncNow = fd.get("sync_now") === "1";
 
   if (mode === "noip") {
-    if (provider === "noip") {
+    if (provider === "paix_self_edge") {
+      if (hostname) {
+        const hostErr = validateLiveHostname(hostname);
+        if (hostErr) return { ok: false, error: hostErr };
+      }
+    } else if (provider === "noip") {
       const hostErr = validateLiveHostname(hostname);
       if (hostErr) return { ok: false, error: hostErr };
       if (!username) {

@@ -1,4 +1,6 @@
-import { logoutAction } from "@/server-actions/auth";
+import { ArrowLeft } from "lucide-react";
+import { logoutAction, stopImpersonationAction } from "@/server-actions/auth";
+import type { ImpersonationOrigin } from "@/lib/auth";
 import { isAdminRole, roleDisplayLabel, type UserRole } from "@/lib/permissions";
 import StatusBadge from "@/components/StatusBadge/StatusBadge";
 import HamburgerButton from "./HamburgerButton";
@@ -10,9 +12,10 @@ type Props = {
   email: string;
   role: UserRole;
   timezone: string;
+  impersonatedBy?: ImpersonationOrigin | null;
 };
 
-export default function Topbar({ email, role, timezone }: Props) {
+export default function Topbar({ email, role, timezone, impersonatedBy }: Props) {
   const initialServerMs = Date.now();
   const isAdmin = isAdminRole(role);
   return (
@@ -21,6 +24,18 @@ export default function Topbar({ email, role, timezone }: Props) {
       <ServerClock initialServerMs={initialServerMs} timezone={timezone} />
       <div className={styles.spacer} />
       <div className={styles.user}>
+        {impersonatedBy && (
+          <form action={stopImpersonationAction}>
+            <button
+              type="submit"
+              className={styles.whmReturnBtn}
+              title={`Signed in via WHM as ${impersonatedBy.email}. Click to return to WHM.`}
+            >
+              <ArrowLeft size={13} aria-hidden="true" />
+              Return to WHM
+            </button>
+          </form>
+        )}
         {isAdmin && <UpdateButton />}
         <StatusBadge
           text={roleDisplayLabel(role)}

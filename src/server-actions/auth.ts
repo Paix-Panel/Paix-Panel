@@ -276,3 +276,69 @@ export async function changeAdminEmailAction(
   await clearAuthCookies();
   return { ok: true };
 }
+
+export async function impersonateUserAction(targetUserId: number): Promise<void> {
+  const s = await fullSession();
+  if (!s || s.role !== "super_admin") {
+    throw new Error("forbidden: super_admin required for WHM client login");
+  }
+  const target = db()
+    .prepare(`SELECT id, email, role, is_active FROM users WHERE id = ?`)
+    .get(targetUserId) as { id: number; email: string; role: string; is_active: number } | undefined;
+  if (!target || !target.is_active) {
+    throw new Error("target account not found or inactive");
+  }
+  if (target.id === s.userId) {
+    redirect("/dashboard");
+  }
+
+  const origin = s.impersonatedBy ?? {
+    userId: s.userId,
+    email: s.email,
+    role: s.role,
+  };
+  const issued = await issueSession(target.id, target.email, target.role, false, true, origin);
+  await setAuthCookies(issued.access, issued.refresh, issued.accessSeconds, issued.refreshSeconds);
+  const { cookies } = await import("next/headers");
+  (await cookies()).delete("vps_panel_preview_signed_out");
+
+  writeAudit({
+    actorId: origin.userId,
+    action: "whm.impersonate.start",
+    target: target.email,
+    result: "ok",
+    message: `role=${target.role}`,
+  });
+
+  if (target.role === "hosting_admin") redirect("/hosting");
+  if (target.role === "vps_admin") redirect("/vps");
+  redirect("/dashboard");
+}
+
+export async function stopImpersonationAction(): Promise<void> {
+  const s = await getSession();
+  if (!s?.impersonatedBy) {
+    redirect("/dashboard");
+  }
+  const originRow = db()
+    .prepare(`SELECT id, email, role, is_active FROM users WHERE id = ?`)
+    .get(s.impersonatedBy.userId) as
+    | { id: number; email: string; role: string; is_active: number }
+    | undefined;
+  if (!originRow || !originRow.is_active || originRow.role !== "super_admin") {
+    await clearAuthCookies();
+    redirect("/login");
+  }
+  if (s.jti !== "preview-session") revokeSession(s.jti);
+  if (s.refreshJti) revokeSession(s.refreshJti);
+
+  const issued = await issueSession(originRow.id, originRow.email, originRow.role, false, true);
+  await setAuthCookies(issued.access, issued.refresh, issued.accessSeconds, issued.refreshSeconds);
+  writeAudit({
+    actorId: originRow.id,
+    action: "whm.impersonate.stop",
+    target: s.email,
+    result: "ok",
+  });
+  redirect("/whm");
+}

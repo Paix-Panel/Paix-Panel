@@ -26,6 +26,12 @@ import {
 
 export { isAdminRole, isSuperAdmin, hasPermission } from "./permissions";
 
+export type ImpersonationOrigin = {
+  userId: number;
+  email: string;
+  role: UserRole;
+};
+
 export type Session = {
   userId: number;
   email: string;
@@ -41,6 +47,8 @@ export type Session = {
   /** jti of the refresh token issued with this access token, so logout can
    *  revoke it too. Absent on tokens issued before this claim existed. */
   refreshJti?: string;
+  /** Present when a Super Admin impersonates a Hosting Admin or VPS Admin via WHM. */
+  impersonatedBy?: ImpersonationOrigin;
 };
 
 export type IssuedSession = {
@@ -77,6 +85,7 @@ export async function issueSession(
   role: string,
   needsTotp: boolean,
   remember: boolean = false,
+  impersonatedBy?: ImpersonationOrigin,
 ): Promise<IssuedSession> {
   const accessJti = randomUUID();
   const refreshJti = randomUUID();
@@ -93,6 +102,7 @@ export async function issueSession(
     remember,
     rjti: refreshJti,
     typ: "access",
+    ...(impersonatedBy ? { imp: impersonatedBy } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setJti(accessJti)
@@ -100,7 +110,13 @@ export async function issueSession(
     .setExpirationTime(now + accessSeconds)
     .sign(secret());
 
-  const refresh = await new SignJWT({ sub: String(userId), typ: "refresh", needsTotp, remember })
+  const refresh = await new SignJWT({
+    sub: String(userId),
+    typ: "refresh",
+    needsTotp,
+    remember,
+    ...(impersonatedBy ? { imp: impersonatedBy } : {}),
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setJti(refreshJti)
     .setIssuedAt(now)
@@ -209,6 +225,19 @@ export async function getSession(): Promise<Session | null> {
       .get(userId) as DbUserSessionRow | undefined;
     if (!userRow || !userRow.is_active) return null;
 
+    const rawImp = payload.imp as Partial<ImpersonationOrigin> | undefined;
+    const impersonatedBy: ImpersonationOrigin | undefined =
+      rawImp &&
+      typeof rawImp.userId === "number" &&
+      typeof rawImp.email === "string" &&
+      typeof rawImp.role === "string"
+        ? {
+            userId: rawImp.userId,
+            email: rawImp.email,
+            role: normalizeRole(rawImp.role),
+          }
+        : undefined;
+
     const role = normalizeRole(userRow.role);
     return {
       userId: userRow.id,
@@ -222,6 +251,7 @@ export async function getSession(): Promise<Session | null> {
       needsTotp: Boolean(payload.needsTotp),
       remember: Boolean(payload.remember),
       refreshJti: typeof payload.rjti === "string" ? payload.rjti : undefined,
+      impersonatedBy,
     };
   } catch {
     return null;

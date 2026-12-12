@@ -94,6 +94,27 @@
   border-color: var(--border-strong);
 }
 
+.whmReturnBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(91, 140, 255, 0.16);
+  border: 1px solid rgba(91, 140, 255, 0.45);
+  color: var(--accent-glow);
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.whmReturnBtn:hover {
+  background: rgba(91, 140, 255, 0.28);
+  border-color: var(--accent-glow);
+}
+
 .updateWrap {
   position: relative;
 }

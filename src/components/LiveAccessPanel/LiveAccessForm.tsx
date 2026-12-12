@@ -23,6 +23,12 @@ const PROVIDER_OPTIONS: Array<{
   summary: string;
 }> = [
   {
+    id: "paix_self_edge",
+    label: "Paix Self-Edge DNS (No Cloudflare)",
+    summary:
+      "Built-in standalone Dynamic DNS: automatically updates this server's local PowerDNS A/AAAA records whenever your public IP changes — zero Cloudflare or No-IP account required.",
+  },
+  {
     id: "noip",
     label: "No-IP.com DDNS",
     summary:
@@ -30,15 +36,15 @@ const PROVIDER_OPTIONS: Array<{
   },
   {
     id: "cloudflare_ddns",
-    label: "Cloudflare DDNS",
+    label: "Cloudflare DDNS (Optional)",
     summary:
-      "Updates your Cloudflare DNS A/AAAA record automatically using a Zone:DNS:Edit API Token.",
+      "Optional: updates your Cloudflare DNS A/AAAA record automatically using a Zone:DNS:Edit API Token.",
   },
   {
     id: "cloudflare_tunnel",
-    label: "Cloudflare Tunnel",
+    label: "Cloudflare Tunnel (Optional)",
     summary:
-      "Best for mobile hotspot, shared internet, or CGNAT: opens an outbound tunnel to Cloudflare without needing open ports or static IP.",
+      "Optional: opens an outbound tunnel to Cloudflare (or use Paix Self-Hosted Tunnels under Edge CDN & WAF without Cloudflare).",
   },
   {
     id: "custom_webhook",
@@ -271,6 +277,33 @@ export default function LiveAccessForm({
             </div>
 
             <div className={local.hintBox}>{activeProviderMeta.summary}</div>
+
+            {provider === "paix_self_edge" && (
+              <>
+                <div className={styles.formRow}>
+                  <label className={styles.field}>
+                    Target Hostname in PowerDNS (leave blank to sync all managed zones)
+                    <input
+                      name="hostname"
+                      className={styles.input}
+                      defaultValue={liveState.hostname || panelHost || ""}
+                      placeholder="All managed zones (or e.g. shopdemo.co.tz)"
+                    />
+                  </label>
+                </div>
+                <div className={local.hintBox}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                    <ShieldCheck size={14} />
+                    <strong>100% Independent (No Cloudflare Required)</strong>
+                  </div>
+                  Updates your local PowerDNS authoritative zones directly whenever the server&apos;s public IP changes. Behind CGNAT? Use{" "}
+                  <a href="/edge?tab=tunnels" style={{ color: "var(--accent-glow)" }}>
+                    Edge CDN &amp; WAF → Zero-CF Tunnels
+                  </a>{" "}
+                  for built-in WireGuard/SSH Mesh routing.
+                </div>
+              </>
+            )}
 
             {provider === "noip" && (
               <>

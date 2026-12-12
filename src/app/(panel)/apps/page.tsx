@@ -297,6 +297,9 @@ export default async function AppsPage() {
           )}
         </div>
         <div className={styles.actions}>
+          <Link href="/cpanel?tab=apps" className={styles.btnGhost} style={{ textDecoration: "none" }}>
+            1-Click WordPress &amp; PHP
+          </Link>
           {!isScopedApps && <NewFolderButton action={createAppFolderAction} />}
           <DeployMethodButton />
         </div>

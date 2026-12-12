@@ -117,6 +117,13 @@ export default async function MailboxesPage() {
         </div>
         <div className={styles.actions}>
           <Link
+            href="/cpanel?tab=mail"
+            className={styles.btnGhost}
+            style={{ textDecoration: "none" }}
+          >
+            Autoresponders &amp; Spam Filter
+          </Link>
+          <Link
             href={
               mailboxes[0]
                 ? `/mailboxes/webmail?account=${encodeURIComponent(mailboxes[0].email)}`

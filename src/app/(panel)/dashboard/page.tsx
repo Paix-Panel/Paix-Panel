@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Globe,
   HardDrive,
+  LayoutGrid,
   Mail,
   Package,
   PlusSquare,
@@ -14,6 +15,8 @@ import {
   Server,
   Settings,
   Shield,
+  ShieldCheck,
+  Sliders,
   Terminal,
   Users,
 } from "lucide-react";
@@ -118,6 +121,12 @@ export default async function DashboardPage() {
   if (superAdmin) {
     hubItems.push(
       {
+        href: "/whm",
+        label: "WHM Server Center",
+        sub: "Login as cPanel/VPS, Features, MultiPHP & Services",
+        icon: <Sliders size={16} />,
+      },
+      {
         href: "/packages",
         label: "Packages Builder",
         sub: "VPS & Hosting plans & quotas",
@@ -151,6 +160,14 @@ export default async function DashboardPage() {
       icon: <Globe size={16} />,
     });
   }
+  if (superAdmin || isAdmin || hostingAdmin || vpsAdmin) {
+    hubItems.push({
+      href: "/cpanel",
+      label: "cPanel Toolkit",
+      sub: "1-Click WordPress, FTP, MultiPHP, Spam & SSL/CSR",
+      icon: <LayoutGrid size={16} />,
+    });
+  }
   if (canApps) {
     hubItems.push(
       {
@@ -168,12 +185,20 @@ export default async function DashboardPage() {
     );
   }
   if (canDomains) {
-    hubItems.push({
-      href: "/domains",
-      label: "Domains & SSL",
-      sub: "Zones, nginx routing & HTTPS",
-      icon: <Globe size={16} />,
-    });
+    hubItems.push(
+      {
+        href: "/edge",
+        label: "Edge CDN & WAF",
+        sub: "Zero-CF WAF, DDoS shield, HTTP/3 cache & Tunnels",
+        icon: <ShieldCheck size={16} />,
+      },
+      {
+        href: "/domains",
+        label: "Domains & SSL",
+        sub: "Zones, nginx routing & HTTPS",
+        icon: <Globe size={16} />,
+      },
+    );
   }
   if (hasPermission(session, "databases")) {
     hubItems.push({
@@ -415,9 +440,14 @@ export default async function DashboardPage() {
                 {myHostingList[0].max_mailboxes === 0 ? "∞" : myHostingList[0].max_mailboxes} Mailboxes
               </div>
             </div>
-            <Link href="/hosting" className={styles.btn}>
-              Open Hosting Center
-            </Link>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <Link href="/cpanel?tab=apps" className={styles.btn}>
+                1-Click WordPress &amp; cPanel
+              </Link>
+              <Link href="/hosting" className={styles.btnGhost}>
+                Open Hosting Center
+              </Link>
+            </div>
           </div>
         </div>
       )}

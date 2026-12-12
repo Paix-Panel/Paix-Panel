@@ -3,6 +3,7 @@ import { getSetting, setSetting } from "./settings";
 
 export type AccessMode = "ip" | "noip";
 export type NoIpProvider =
+  | "paix_self_edge"
   | "noip"
   | "cloudflare_ddns"
   | "cloudflare_tunnel"
@@ -52,6 +53,7 @@ const CONFIG_KEY = "network.live_access";
 const STATUS_KEY = "network.live_status";
 
 const VALID_PROVIDERS: readonly NoIpProvider[] = [
+  "paix_self_edge",
   "noip",
   "cloudflare_ddns",
   "cloudflare_tunnel",
@@ -387,6 +389,57 @@ export async function runLiveAccessSync(opts?: {
   }
 
   try {
+    if (cfg.provider === "paix_self_edge") {
+      const { agent } = await import("./agent");
+      const zones = await agent.dns.listZones().catch(() => []);
+      const recordType = detectedIp.includes(":") ? "AAAA" : "A";
+      let updatedCount = 0;
+      const targetZones = cfg.hostname
+        ? zones.filter((z) => cfg.hostname === z.name || cfg.hostname.endsWith(`.${z.name}`))
+        : zones;
+
+      for (const z of targetZones) {
+        const recs = await agent.dns.listRecords(z.name).catch(() => []);
+        const matchName = cfg.hostname || z.name;
+        const existing = recs.find(
+          (r) => r.type === recordType && r.name.replace(/\.$/, "") === matchName,
+        );
+        if (existing) {
+          if (existing.content !== detectedIp) {
+            await agent.dns.updateRecord(existing.id, {
+              content: detectedIp,
+              ttl: 120,
+              prio: existing.prio,
+            });
+            updatedCount++;
+          }
+        } else {
+          await agent.dns.createRecord(z.name, {
+            name: matchName,
+            type: recordType,
+            content: detectedIp,
+            ttl: 120,
+            prio: 0,
+          });
+          updatedCount++;
+        }
+      }
+
+      const status: LiveAccessStatus = {
+        lastIp: detectedIp,
+        lastSyncAt: nowIso,
+        lastSyncResult: updatedCount > 0 ? "updated" : "ok",
+        lastMessage:
+          zones.length === 0
+            ? `Paix Self-Edge ready on IP ${detectedIp}. Add a PowerDNS zone under Domains to auto-sync DNS without Cloudflare.`
+            : updatedCount > 0
+              ? `Paix Self-Edge updated ${updatedCount} local PowerDNS ${recordType} record(s) → ${detectedIp} (Zero Cloudflare needed).`
+              : `Paix Self-Edge verified ${targetZones.length} PowerDNS zone(s) already point to ${detectedIp}.`,
+      };
+      saveLiveAccessStatus(status);
+      return { ok: true, status };
+    }
+
     if (cfg.provider === "noip") {
       if (!cfg.hostname || !cfg.username || !cfg.password) {
         throw new Error("No-IP hostname, username/key, and password are required.");

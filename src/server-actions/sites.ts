@@ -10,6 +10,7 @@ import { config } from "@/lib/config";
 import { db } from "@/lib/db";
 import { pollSslTaskAndReconcile } from "@/lib/sslReconciler";
 import type { SslTaskResult } from "@/lib/sslTaskResult";
+import { checkHostingQuota } from "@/lib/quotas";
 import {
   ensureDnsZone,
   restoreSubdomainRecords,
@@ -257,6 +258,11 @@ export async function createSiteAction(
   if (configureMail && !hasPermission(s, "mail")) {
     return { ok: false, error: "Forbidden: mail permission required to configure mail." };
   }
+  const isSub = domain.split(".").filter(Boolean).length >= 3 && !domain.endsWith(".co.tz");
+  const quotaCheck = await checkHostingQuota(s, isSub ? "subdomain" : "domain", {
+    targetDomain: domain,
+  });
+  if (!quotaCheck.ok) return quotaCheck;
 
   // The panel's own hostname is served by the panel. A site with that name
   // would be loaded first by nginx and hide the panel.
@@ -777,6 +783,11 @@ export async function installSslAction(domain: string): Promise<ActionResult> {
     return { ok: false, error: "Forbidden: domain not assigned to your account." };
   }
   if (!FQDN_RE.test(domain)) return { ok: false, error: "invalid domain" };
+  const isSub = domain.split(".").filter(Boolean).length >= 3 && !domain.endsWith(".co.tz");
+  const quotaCheck = await checkHostingQuota(s, isSub ? "subdomain" : "domain", {
+    targetDomain: domain,
+  });
+  if (!quotaCheck.ok) return quotaCheck;
 
   const collision = checkAppSubdomainCollision(domain);
   if (collision) return collision;

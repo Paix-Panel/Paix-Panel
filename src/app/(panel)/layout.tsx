@@ -26,6 +26,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
             email={s.email}
             role={s.role}
             timezone={timezoneMode === "auto" ? "auto" : resolvedTimezone}
+            impersonatedBy={s.impersonatedBy ?? null}
           />
           <main className={styles.content}>{children}</main>
         </div>

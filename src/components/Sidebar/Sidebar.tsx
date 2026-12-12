@@ -5,7 +5,7 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import BoltMark from "@/components/BoltMark/BoltMark";
 import NavIcon, { type NavIconName } from "./NavIcon";
-import { Globe, Package, Server } from "lucide-react";
+import { Globe, LayoutGrid, Package, Server, ShieldCheck, Sliders } from "lucide-react";
 import {
   hasPermission,
   isAdminRole,
@@ -20,7 +20,7 @@ type NavItem = {
   href: string;
   label: string;
   icon: NavIconName;
-  lucide?: "package" | "vps" | "hosting";
+  lucide?: "package" | "vps" | "hosting" | "whm" | "cpanel" | "edge";
   /** Required module permission. If omitted, checked via `adminOnly` / `superAdminOnly` / `roles`. */
   perm?: PermissionKey;
   /** Strictly requires admin or super_admin role. */
@@ -41,6 +41,13 @@ const SECTIONS: { group: string; items: NavItem[] }[] = [
   {
     group: "Provisioning",
     items: [
+      {
+        href: "/whm",
+        label: "WHM Center",
+        icon: "services",
+        lucide: "whm",
+        superAdminOnly: true,
+      },
       {
         href: "/packages",
         label: "Packages",
@@ -64,6 +71,13 @@ const SECTIONS: { group: string; items: NavItem[] }[] = [
         roles: ["super_admin", "hosting_admin"],
         labelForRole: { hosting_admin: "My Hosting", super_admin: "Hosting Accounts" },
       },
+      {
+        href: "/cpanel",
+        label: "cPanel Toolkit",
+        icon: "apps",
+        lucide: "cpanel",
+        roles: ["super_admin", "admin", "hosting_admin", "vps_admin"],
+      },
     ],
   },
   {
@@ -85,6 +99,7 @@ const SECTIONS: { group: string; items: NavItem[] }[] = [
   {
     group: "Networking",
     items: [
+      { href: "/edge", label: "Edge CDN & WAF", icon: "security", lucide: "edge", perm: "domains" },
       { href: "/domains", label: "Domains", icon: "domains", perm: "domains" },
       { href: "/redirects", label: "Redirects", icon: "redirects", perm: "domains" },
       { href: "/networks", label: "My Networks", icon: "networks", perm: "services" },
@@ -247,13 +262,19 @@ function SidebarLinkLabel({
   label,
 }: {
   icon: NavIconName;
-  lucide?: "package" | "vps" | "hosting";
+  lucide?: "package" | "vps" | "hosting" | "whm" | "cpanel" | "edge";
   label: string;
 }) {
   const { pending } = useLinkStatus();
   return (
     <span className={styles.linkRow}>
-      {lucide === "package" ? (
+      {lucide === "whm" ? (
+        <Sliders size={16} className={styles.linkIcon} aria-hidden="true" />
+      ) : lucide === "cpanel" ? (
+        <LayoutGrid size={16} className={styles.linkIcon} aria-hidden="true" />
+      ) : lucide === "edge" ? (
+        <ShieldCheck size={16} className={styles.linkIcon} aria-hidden="true" />
+      ) : lucide === "package" ? (
         <Package size={16} className={styles.linkIcon} aria-hidden="true" />
       ) : lucide === "vps" ? (
         <Server size={16} className={styles.linkIcon} aria-hidden="true" />

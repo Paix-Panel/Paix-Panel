@@ -157,6 +157,15 @@ export default async function DomainDetailPage({
             <Link href="/domains">All domains</Link>
           </div>
         </div>
+        <div className={styles.actions}>
+          <Link
+            href={`/edge?domain=${encodeURIComponent(domain)}`}
+            className={styles.btnGhost}
+            style={{ textDecoration: "none" }}
+          >
+            Edge CDN, WAF &amp; BIND
+          </Link>
+        </div>
       </div>
 
       <div className={styles.section}>

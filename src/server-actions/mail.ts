@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { agent, AgentError } from "@/lib/agent";
 import { isAdminRole, requireAdmin, requirePermission } from "@/lib/auth";
 import { isDomainAllowed } from "@/lib/permissions";
+import { checkHostingQuota } from "@/lib/quotas";
 import { writeAudit } from "@/lib/audit";
 import { agentErrorMessage, isSafeDomain } from "@/lib/redirects";
 import { mailboxDomains } from "@/lib/mailboxDomains";
@@ -39,6 +40,14 @@ export async function createMailboxAction(
   if (!isDomainAllowed(s, domain)) {
     return { ok: false, error: "Forbidden: domain not assigned to your account." };
   }
+  const existingResp = await agent.mail.listMailboxes().catch(() => ({ mailboxes: [] }));
+  const scopedMailboxes = (existingResp.mailboxes ?? []).filter((m) =>
+    isDomainAllowed(s, m.email.split("@")[1] ?? ""),
+  );
+  const quotaCheck = await checkHostingQuota(s, "mailbox", {
+    currentCount: scopedMailboxes.length,
+  });
+  if (!quotaCheck.ok) return quotaCheck;
   const allowed = mailboxDomains();
   if (!allowed.includes(domain)) {
     const parent = allowed.find((d) => domain.endsWith(`.${d}`));

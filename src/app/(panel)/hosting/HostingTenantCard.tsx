@@ -1,17 +1,23 @@
 import Link from "next/link";
 import {
+  Activity,
   Boxes,
   Clock,
+  Cpu,
   Database,
   FolderOpen,
   Globe,
   HardDrive,
   KeyRound,
+  Lock,
   Mail,
+  Rocket,
   ScrollText,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Terminal,
+  Upload,
 } from "lucide-react";
 import type { HostingAccountView } from "@/lib/provisioning";
 import StatusBadge from "@/components/StatusBadge/StatusBadge";
@@ -34,6 +40,18 @@ export default function HostingTenantCard({
 }) {
   const essentials = [
     {
+      href: "/cpanel?tab=apps",
+      label: "1-Click WordPress & Apps",
+      sub: "Install WordPress, Laravel, PHP & Next.js",
+      icon: <Rocket size={16} />,
+    },
+    {
+      href: `/edge?domain=${encodeURIComponent(account.domain)}`,
+      label: "Edge CDN & WAF",
+      sub: "DDoS shield, WAF, Cache & 15y Origin SSL",
+      icon: <ShieldCheck size={16} />,
+    },
+    {
       href: "/domains",
       label: "Domains & Auto-SSL",
       sub: "DNS records, HTTPS & subdomains",
@@ -46,10 +64,22 @@ export default function HostingTenantCard({
       icon: <FolderOpen size={16} />,
     },
     {
+      href: "/cpanel?tab=ftp",
+      label: "FTP / SFTP Accounts",
+      sub: `Up to ${fmtLimit(account.max_ftp_accounts)} FTP accounts`,
+      icon: <Upload size={16} />,
+    },
+    {
       href: "/databases",
       label: "Databases",
       sub: "MariaDB, PostgreSQL & SQL imports",
       icon: <Database size={16} />,
+    },
+    {
+      href: "/cpanel?tab=php",
+      label: "MultiPHP & php.ini Editor",
+      sub: "PHP 8.0–8.4, memory_limit & extensions",
+      icon: <Cpu size={16} />,
     },
     {
       href: "/mailboxes",
@@ -64,8 +94,32 @@ export default function HostingTenantCard({
       icon: <Send size={16} />,
     },
     {
+      href: "/cpanel?tab=mail",
+      label: "Autoresponders & Spam Filter",
+      sub: "Vacation replies & SpamAssassin rules",
+      icon: <ShieldAlert size={16} />,
+    },
+    {
+      href: "/cpanel?tab=security",
+      label: "Privacy, IP Blocker & Errors",
+      sub: ".htpasswd folders, Hotlink & 404/500 pages",
+      icon: <Lock size={16} />,
+    },
+    {
+      href: "/cpanel?tab=ssl",
+      label: "SSL/TLS & CSR Generator",
+      sub: "Generate CSR & install custom PEM certs",
+      icon: <ShieldCheck size={16} />,
+    },
+    {
+      href: "/cpanel?tab=metrics",
+      label: "Disk & Bandwidth Metrics",
+      sub: "Live quota gauges & resource counters",
+      icon: <Activity size={16} />,
+    },
+    {
       href: "/apps",
-      label: "Web Apps",
+      label: "Web Apps & Runtimes",
       sub: "PHP, Node.js, Python & static apps",
       icon: <Boxes size={16} />,
     },

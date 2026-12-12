@@ -323,6 +323,208 @@ function applyMigrations(handle: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_hosting_accounts_user ON hosting_accounts (user_id);
     CREATE INDEX IF NOT EXISTS idx_hosting_accounts_status ON hosting_accounts (status);
+
+    -- cPanel FTP / SFTP sub-accounts scoped to a hosting domain.
+    CREATE TABLE IF NOT EXISTS ftp_accounts (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      hosting_id     INTEGER REFERENCES hosting_accounts(id) ON DELETE SET NULL,
+      domain         TEXT NOT NULL,
+      username       TEXT NOT NULL UNIQUE,
+      home_dir       TEXT NOT NULL DEFAULT '/var/www',
+      quota_mb       INTEGER NOT NULL DEFAULT 1024,
+      status         TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'suspended')),
+      password_hash  TEXT NOT NULL,
+      created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_ftp_accounts_domain ON ftp_accounts (domain);
+
+    -- cPanel MultiPHP & php.ini directives per domain.
+    CREATE TABLE IF NOT EXISTS php_domain_configs (
+      domain               TEXT PRIMARY KEY,
+      php_version          TEXT NOT NULL DEFAULT '8.3',
+      memory_limit         TEXT NOT NULL DEFAULT '256M',
+      upload_max_filesize  TEXT NOT NULL DEFAULT '64M',
+      post_max_size        TEXT NOT NULL DEFAULT '64M',
+      max_execution_time   INTEGER NOT NULL DEFAULT 120,
+      max_input_vars       INTEGER NOT NULL DEFAULT 3000,
+      display_errors       INTEGER NOT NULL DEFAULT 0,
+      opcache_enabled      INTEGER NOT NULL DEFAULT 1,
+      extensions_json      TEXT NOT NULL DEFAULT '["curl","mbstring","gd","intl","zip","pdo_mysql","opcache"]',
+      updated_at           TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- cPanel domain web rules: directory privacy (.htpasswd), IP blocker,
+    -- hotlink protection, directory indexing, force HTTPS, and custom error pages.
+    CREATE TABLE IF NOT EXISTS domain_web_rules (
+      domain                   TEXT PRIMARY KEY,
+      directory_indexing       TEXT NOT NULL DEFAULT 'off' CHECK(directory_indexing IN ('inherit', 'on', 'off')),
+      force_https              INTEGER NOT NULL DEFAULT 1,
+      hotlink_protection       INTEGER NOT NULL DEFAULT 0,
+      hotlink_extensions       TEXT NOT NULL DEFAULT 'jpg,jpeg,png,gif,webp,mp4,svg',
+      hotlink_allowed_domains  TEXT NOT NULL DEFAULT '',
+      blocked_ips_json         TEXT NOT NULL DEFAULT '[]',
+      custom_errors_json       TEXT NOT NULL DEFAULT '{}',
+      protected_dirs_json      TEXT NOT NULL DEFAULT '[]',
+      updated_at               TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- cPanel SSL/TLS Manager custom CSR & uploaded certs per domain.
+    CREATE TABLE IF NOT EXISTS domain_custom_certs (
+      domain           TEXT PRIMARY KEY,
+      csr_pem          TEXT NOT NULL DEFAULT '',
+      cert_pem         TEXT NOT NULL DEFAULT '',
+      chain_pem        TEXT NOT NULL DEFAULT '',
+      has_private_key  INTEGER NOT NULL DEFAULT 0,
+      issuer_note      TEXT NOT NULL DEFAULT '',
+      updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- cPanel Email Autoresponders per mailbox.
+    CREATE TABLE IF NOT EXISTS email_autoresponders (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      email           TEXT NOT NULL UNIQUE,
+      domain          TEXT NOT NULL,
+      subject         TEXT NOT NULL,
+      body            TEXT NOT NULL,
+      interval_hours  INTEGER NOT NULL DEFAULT 24,
+      start_at        TEXT NOT NULL DEFAULT '',
+      end_at          TEXT NOT NULL DEFAULT '',
+      is_active       INTEGER NOT NULL DEFAULT 1,
+      updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_email_autoresponders_domain ON email_autoresponders (domain);
+
+    -- cPanel SpamAssassin / Spam Filter policy per domain.
+    CREATE TABLE IF NOT EXISTS email_spam_policies (
+      domain             TEXT PRIMARY KEY,
+      enabled            INTEGER NOT NULL DEFAULT 1,
+      threshold_score    REAL NOT NULL DEFAULT 5.0,
+      auto_delete_score  REAL NOT NULL DEFAULT 0,
+      whitelist_json     TEXT NOT NULL DEFAULT '[]',
+      blacklist_json     TEXT NOT NULL DEFAULT '[]',
+      updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- WHM Feature Manager profiles controlling enabled cPanel capabilities.
+    CREATE TABLE IF NOT EXISTS whm_feature_lists (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      name           TEXT NOT NULL UNIQUE,
+      features_json  TEXT NOT NULL,
+      is_default     INTEGER NOT NULL DEFAULT 0,
+      created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Softaculous-style 1-Click Installed Apps per hosting domain.
+    CREATE TABLE IF NOT EXISTS installed_web_apps (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      domain        TEXT NOT NULL,
+      slug          TEXT NOT NULL,
+      label         TEXT NOT NULL,
+      install_path  TEXT NOT NULL DEFAULT '/',
+      admin_url     TEXT NOT NULL DEFAULT '',
+      db_name       TEXT NOT NULL DEFAULT '',
+      version       TEXT NOT NULL DEFAULT 'latest',
+      auto_upgrade  INTEGER NOT NULL DEFAULT 1,
+      status        TEXT NOT NULL DEFAULT 'active',
+      created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_installed_web_apps_domain ON installed_web_apps (domain);
+
+    -- Built-in Cloudflare-equivalent Edge CDN, WAF, SSL, Tunnels & DDoS Shield
+    CREATE TABLE IF NOT EXISTS edge_domain_settings (
+      domain                 TEXT PRIMARY KEY,
+      proxy_enabled          INTEGER NOT NULL DEFAULT 1,
+      under_attack_mode      INTEGER NOT NULL DEFAULT 0,
+      security_level         TEXT NOT NULL DEFAULT 'medium',
+      waf_owasp_enabled      INTEGER NOT NULL DEFAULT 1,
+      bot_fight_enabled      INTEGER NOT NULL DEFAULT 1,
+      ddos_rate_limit_rpm    INTEGER NOT NULL DEFAULT 120,
+      ddos_burst             INTEGER NOT NULL DEFAULT 30,
+      cache_level            TEXT NOT NULL DEFAULT 'standard',
+      edge_cache_ttl_sec     INTEGER NOT NULL DEFAULT 14400,
+      browser_cache_ttl_sec  INTEGER NOT NULL DEFAULT 14400,
+      dev_mode_until         TEXT,
+      brotli_enabled         INTEGER NOT NULL DEFAULT 1,
+      gzip_enabled           INTEGER NOT NULL DEFAULT 1,
+      minify_html            INTEGER NOT NULL DEFAULT 0,
+      minify_css             INTEGER NOT NULL DEFAULT 1,
+      minify_js              INTEGER NOT NULL DEFAULT 1,
+      http3_quic             INTEGER NOT NULL DEFAULT 1,
+      early_hints            INTEGER NOT NULL DEFAULT 1,
+      ssl_mode               TEXT NOT NULL DEFAULT 'full_strict',
+      always_use_https       INTEGER NOT NULL DEFAULT 1,
+      hsts_enabled           INTEGER NOT NULL DEFAULT 0,
+      hsts_max_age           INTEGER NOT NULL DEFAULT 31536000,
+      min_tls_version        TEXT NOT NULL DEFAULT 'TLSv1.2',
+      always_online          INTEGER NOT NULL DEFAULT 1,
+      last_purged_at         TEXT,
+      updated_at             TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS edge_waf_rules (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      domain      TEXT NOT NULL,
+      name        TEXT NOT NULL,
+      field       TEXT NOT NULL,
+      operator    TEXT NOT NULL,
+      value       TEXT NOT NULL,
+      action      TEXT NOT NULL DEFAULT 'block',
+      priority    INTEGER NOT NULL DEFAULT 100,
+      enabled     INTEGER NOT NULL DEFAULT 1,
+      hits        INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_edge_waf_domain ON edge_waf_rules (domain, priority);
+
+    CREATE TABLE IF NOT EXISTS edge_page_rules (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      domain        TEXT NOT NULL,
+      url_pattern   TEXT NOT NULL,
+      rule_type     TEXT NOT NULL DEFAULT 'cache',
+      target_value  TEXT NOT NULL DEFAULT '',
+      priority      INTEGER NOT NULL DEFAULT 1,
+      enabled       INTEGER NOT NULL DEFAULT 1,
+      created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_edge_page_rules_domain ON edge_page_rules (domain, priority);
+
+    CREATE TABLE IF NOT EXISTS edge_origin_certs (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      domain          TEXT NOT NULL,
+      hostnames       TEXT NOT NULL,
+      validity_years  INTEGER NOT NULL DEFAULT 15,
+      fingerprint     TEXT NOT NULL,
+      cert_pem        TEXT NOT NULL,
+      expires_at      TEXT NOT NULL,
+      created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_edge_origin_certs_domain ON edge_origin_certs (domain);
+
+    CREATE TABLE IF NOT EXISTS edge_tunnels (
+      id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+      name               TEXT NOT NULL,
+      hostname           TEXT NOT NULL,
+      local_target       TEXT NOT NULL DEFAULT 'http://127.0.0.1:80',
+      transport          TEXT NOT NULL DEFAULT 'wireguard_mesh',
+      tunnel_token       TEXT NOT NULL,
+      status             TEXT NOT NULL DEFAULT 'active',
+      last_heartbeat_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      created_at         TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS edge_security_events (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      domain     TEXT NOT NULL,
+      client_ip  TEXT NOT NULL,
+      country    TEXT NOT NULL DEFAULT 'TZ',
+      action     TEXT NOT NULL,
+      rule_name  TEXT NOT NULL,
+      path       TEXT NOT NULL,
+      ts         TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_edge_events_domain_ts ON edge_security_events (domain, ts DESC);
   `);
 
   migrateSitesSchema(handle);

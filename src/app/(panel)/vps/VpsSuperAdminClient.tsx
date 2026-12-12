@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, Pause, Play, RefreshCw, Server, Trash2 } from "lucide-react";
+import { Eye, LogIn, Pause, Play, RefreshCw, Server, Trash2 } from "lucide-react";
 import type {
   HostCapacitySummary,
   ServicePackageRow,
@@ -14,6 +14,7 @@ import {
   PANEL_OFFER_CATALOG,
   findPanelOffer,
 } from "@/lib/panelOffers";
+import { impersonateUserAction } from "@/server-actions/auth";
 import {
   deleteVpsAction,
   provisionVpsAction,
@@ -412,6 +413,20 @@ export default function VpsSuperAdminClient({
                     </td>
                     <td style={{ padding: "10px", textAlign: "right" }}>
                       <div style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className={pageStyles.btn}
+                          disabled={mutating}
+                          onClick={() =>
+                            startMutate(async () => {
+                              await impersonateUserAction(v.user_id);
+                            })
+                          }
+                          title="Log in as this VPS Admin"
+                        >
+                          <LogIn size={12} style={{ marginRight: 4, verticalAlign: -2 }} />
+                          Login VPS
+                        </button>
                         <button
                           type="button"
                           className={pageStyles.btnGhost}

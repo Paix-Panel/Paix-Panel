@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { agent } from "@/lib/agent";
 import { isAdminRole, requirePermission } from "@/lib/auth";
 import { isDatabaseAllowed } from "@/lib/permissions";
+import { checkHostingQuota } from "@/lib/quotas";
 import { writeAudit } from "@/lib/audit";
 
 export type ActionResult<T = undefined> =
@@ -120,6 +121,10 @@ export async function createDatabaseAction(
   if (!isDatabaseAllowed(s, name)) {
     return { ok: false, error: "Forbidden: database is outside your assigned scope." };
   }
+  const existingDbs = await agent.databases.listDatabases().catch(() => []);
+  const scopedCount = existingDbs.filter((d) => isDatabaseAllowed(s, d.name)).length;
+  const quotaCheck = await checkHostingQuota(s, "database", { currentCount: scopedCount });
+  if (!quotaCheck.ok) return quotaCheck;
   try {
     await agent.databases.createDatabase(name);
     writeAudit({ actorId: s.userId, action: "db.databases.create", target: name, result: "ok" });

@@ -18,6 +18,7 @@ import {
   type Session,
 } from "@/lib/auth";
 import { isAppAllowed } from "@/lib/permissions";
+import { checkHostingQuota } from "@/lib/quotas";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { getSetting, setSetting } from "@/lib/settings";
@@ -139,6 +140,11 @@ export async function deployAppAction(
   const persistsRow = step === "deploy" || step === "all";
   const auditAction = `apps.${step}`;
   if (persistsRow) {
+    const existingApp = db().prepare(`SELECT 1 FROM apps WHERE name = ?`).get(req.name);
+    if (!existingApp) {
+      const qCheck = await checkHostingQuota(s, "app");
+      if (!qCheck.ok) return qCheck;
+    }
     const conflict = slotConflict(req.name, req.port, req.subdomain);
     if (conflict) return { ok: false, error: conflict };
   }
@@ -225,6 +231,11 @@ async function deployDockerApp(fd: FormData): Promise<ActionResult<{ taskId: str
   }
   const persistsRow = step === "deploy" || step === "all";
   if (persistsRow) {
+    const existingApp = db().prepare(`SELECT 1 FROM apps WHERE name = ?`).get(req.name);
+    if (!existingApp) {
+      const qCheck = await checkHostingQuota(s, "app");
+      if (!qCheck.ok) return qCheck;
+    }
     const conflict = slotConflict(req.name, req.port, req.subdomain);
     if (conflict) return { ok: false, error: conflict };
   }

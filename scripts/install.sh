@@ -58,48 +58,6 @@ if [[ -z "$PANEL_HOST" && -f /etc/vps-panel/.env ]]; then
   fi
 fi
 
-if [[ -z "$ACCESS_MODE" ]] && [[ -t 0 ]] && [[ $ASSUME_YES -eq 0 ]]; then
-  echo ""
-  echo "Choose server network access mode:"
-  echo "  1) IP (Direct / Static IP or regular domain)"
-  echo "  2) No-IP (Dynamic IP / Shared Internet — keep server live 24/7)"
-  read -r -p "Select mode [1/2, default 1]: " MODE_CHOICE
-  if [[ "$MODE_CHOICE" == "2" || "${MODE_CHOICE,,}" == "noip" ]]; then
-    ACCESS_MODE="noip"
-    echo "Choose Keep-Live provider:"
-    echo "  1) No-IP.com DDNS (dynupdate.no-ip.com)"
-    echo "  2) Cloudflare DDNS (API Token updates DNS A-record)"
-    echo "  3) Cloudflare Tunnel (cloudflared — works behind hotspot / CGNAT)"
-    echo "  4) Custom DDNS Webhook URL"
-    read -r -p "Select provider [1-4, default 1]: " PROV_CHOICE
-    case "$PROV_CHOICE" in
-      2) NOIP_PROVIDER="cloudflare_ddns" ;;
-      3) NOIP_PROVIDER="cloudflare_tunnel" ;;
-      4) NOIP_PROVIDER="custom_webhook" ;;
-      *) NOIP_PROVIDER="noip" ;;
-    esac
-    read -r -p "Live hostname (e.g. myserver.ddns.net or panel.example.com): " NOIP_HOSTNAME
-    NOIP_HOSTNAME="${NOIP_HOSTNAME,,}"
-    if [[ "$NOIP_PROVIDER" == "noip" ]]; then
-      read -r -p "No-IP username / email / DDNS key: " NOIP_USERNAME
-      read -r -s -p "No-IP password / key secret: " NOIP_PASSWORD
-      echo ""
-    elif [[ "$NOIP_PROVIDER" == "cloudflare_ddns" ]]; then
-      read -r -p "Cloudflare Zone ID: " CF_ZONE_ID
-      read -r -s -p "Cloudflare API Token (Zone:DNS:Edit): " CF_API_TOKEN
-      echo ""
-      read -r -p "Proxy through Cloudflare? [y/N]: " CF_PROXY_ANS
-      [[ "${CF_PROXY_ANS,,}" == "y" || "${CF_PROXY_ANS,,}" == "yes" ]] && CF_PROXIED="true"
-    elif [[ "$NOIP_PROVIDER" == "cloudflare_tunnel" ]]; then
-      read -r -s -p "Cloudflare Tunnel Token: " CF_TUNNEL_TOKEN
-      echo ""
-    elif [[ "$NOIP_PROVIDER" == "custom_webhook" ]]; then
-      read -r -p "DDNS Webhook URL (use {ip} placeholder): " DDNS_WEBHOOK_URL
-    fi
-  else
-    ACCESS_MODE="ip"
-  fi
-fi
 ACCESS_MODE="${ACCESS_MODE:-ip}"
 if [[ "$ACCESS_MODE" != "ip" && "$ACCESS_MODE" != "noip" ]]; then
   echo "FATAL: --access-mode must be 'ip' or 'noip'" >&2
@@ -109,16 +67,6 @@ NOIP_PROVIDER="${NOIP_PROVIDER//-/_}"
 
 if [[ -z "$PANEL_HOST" && "$ACCESS_MODE" == "noip" && -n "$NOIP_HOSTNAME" ]]; then
   PANEL_HOST="$NOIP_HOSTNAME"
-fi
-
-if [[ -z "$PANEL_HOST" ]] && [[ -t 0 ]] && [[ $ASSUME_YES -eq 0 ]]; then
-  echo "No --domain supplied. Leave blank to install in IP-only mode (you can"
-  echo "set a real hostname later from the panel UI)."
-  read -r -p "Panel hostname (e.g. panel.example.com, or blank): " PANEL_HOST
-fi
-if [[ -z "$ADMIN_EMAIL" ]] && [[ -t 0 ]] && [[ $ASSUME_YES -eq 0 ]]; then
-  echo "No --email supplied. Leave blank for the default admin@<hostname>."
-  read -r -p "Admin email (or blank): " ADMIN_EMAIL
 fi
 
 # PANEL_HOST is optional. When supplied it MUST be an FQDN — Postfix refuses
@@ -1235,10 +1183,10 @@ done
 log "panel ready"
 if [[ -n "$PANEL_HOST" ]]; then
   PANEL_URL="http://$PANEL_HOST"
-  HOSTNAME_NOTE="HTTPS: issue a cert from Settings -> Issue cert after DNS is live."
+  HOSTNAME_NOTE="HTTPS: issue a cert from Settings -> Panel hostname after DNS is live."
 else
   PANEL_URL="http://${PUBLIC_IP:-<server-ip>}"
-  HOSTNAME_NOTE="No domain set -- accessible by IP over HTTP. Set a real hostname from the wizard's 'Hostname' step or Settings to enable HTTPS."
+  HOSTNAME_NOTE="Started in IP-first mode. Configure Domain & Nameservers, Host Panel Domain (e.g. panel.yourdomain.com), SSL, and IP/IP:Port lock inside the Setup Wizard."
 fi
 cat <<EOF
 
@@ -1249,10 +1197,9 @@ cat <<EOF
 
   $HOSTNAME_NOTE
 
-  First login lands on /setup -- a one-time wizard that walks through hostname,
-  service health, Let's Encrypt contact email, nameserver pair, fail2ban
-  policy, optional apps, and finally a password change. The dashboard is
-  gated until setup is finished.
+  First login opens /setup — a guided inside-panel wizard that walks through
+  IP/No-IP access, Domain & Nameservers, SSL email, Host Panel Domain (+ optional
+  switch to lock direct IP/IP:Port access), service health, security & admin password.
 
   The email and password above are the initial ones, from $ENV_FILE. The
   panel reads them only while it has no admin; after that, change them in

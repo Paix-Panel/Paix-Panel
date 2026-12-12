@@ -40,18 +40,11 @@ Keep it at `/root/vps-panel-src`: the panel updates itself from this clone.
 bash /root/vps-panel-src/scripts/install.sh
 ```
 
-It asks:
+No domain or email prompt is required during installation — Paix Panel starts up automatically in **IP-first mode** (`http://SERVER_IP/`).
 
-```text
-Panel hostname (e.g. panel.example.com, or blank):
-Admin email (or blank):
-```
+It builds the agent (Rust) and the panel (Next.js) from source, so it takes a while. At the end it prints the IP URL (`http://SERVER_IP`) and your initial admin email/password.
 
-A blank hostname installs in IP-only mode over plain HTTP; set the real hostname later in the setup wizard or Settings. To skip the questions: `bash /root/vps-panel-src/scripts/install.sh --domain panel.example.com --email you@example.com`.
-
-It builds the agent (Rust) and the panel (Next.js) from source, so it takes a while. At the end it prints the panel URL and the initial admin password. The first login opens the setup wizard.
-
-Open the panel at `http://SERVER_IP/`, with plain `http`, even if you gave a domain whose DNS has not caught up yet. There is no https until you issue a cert (Settings > Issue cert), and that needs the domain's DNS to point here. If the browser switches to https by itself, type the `http://` again and choose to continue to the site. Port 10000 is the panel's internal port, bound to 127.0.0.1 behind nginx: do not open it.
+Open `http://SERVER_IP/` and sign in. The built-in Setup Wizard walks you step-by-step through setting up your **Domain & Nameservers**, **SSL Email**, **Host Panel Domain** (such as `panel.yourdomain.com`), and an optional **Switch** to lock direct IP / IP:Port access once your domain is live. Port 10000 is the panel's internal port, bound to `127.0.0.1` behind nginx: do not open it.
 
 ---
 

@@ -34,6 +34,13 @@ export async function GET(req: NextRequest) {
   if (!root || !path) {
     return new Response("root and path are required", { status: 400 });
   }
+  if (
+    !/^[a-z0-9_-]{1,32}$/.test(root) ||
+    path.includes("\0") ||
+    path.split(/[\\/]/).includes("..")
+  ) {
+    return new Response("invalid root or path", { status: 400 });
+  }
 
   const query = new URLSearchParams({ root, path });
   if (sp.get("inline") === "1") query.set("inline", "true");

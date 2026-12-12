@@ -1,8 +1,15 @@
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { jwtVerify } from "jose";
 import { contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { originRefusal } from "@/lib/csrf";
+import {
+  extractHostWithoutPort,
+  isLoopbackHost,
+  isValidDomainHostname,
+  readIpPanelLockState,
+} from "@/lib/ipPanelLock";
 
 // Next 16 runs `proxy.ts` only when it sits next to the `app` directory. This
 // file used to be at the repo root while the app lives in `src/app`, so none
@@ -16,6 +23,31 @@ const PUBLIC_PATHS = ["/login", "/totp", "/api/auth/refresh", "/api/mcp"];
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  const isPreview =
+    process.env.PREVIEW_MOCK_AGENT === "1" ||
+    process.env.ALLOW_PREVIEW_IFRAME === "1" ||
+    Boolean(process.env.APP_URL);
+
+  // Direct IP / IP:Port Access Lock:
+  // Once the operator configures a real Host Panel Domain (e.g. panel.domain.com)
+  // and switches ON the IP/IP:Port lock, block external requests hitting the panel
+  // via raw server IP or IP:Port while keeping loopback health checks and preview
+  // domains operational.
+  const lockState = readIpPanelLockState();
+  if (lockState.blockDirectIp && isValidDomainHostname(lockState.panelHost)) {
+    const reqHost = extractHostWithoutPort(req.headers.get("host"));
+    const isPreviewHost = isPreview && reqHost.endsWith(".run.app");
+    if (reqHost && !isLoopbackHost(reqHost) && !isPreviewHost && isIP(reqHost) !== 0) {
+      return new NextResponse(
+        `Direct IP and IP:Port access to this panel is locked. Open the panel via https://${lockState.panelHost}/`,
+        {
+          status: 403,
+          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+        },
+      );
+    }
+  }
 
   // Cross-site request forgery: a browser always sends Origin on a
   // cross-site POST, so a foreign one is refused here for every route.
@@ -33,11 +65,6 @@ export async function proxy(req: NextRequest) {
   }
 
   if (PUBLIC_PATHS.includes(pathname)) return page(req);
-
-  const isPreview =
-    process.env.PREVIEW_MOCK_AGENT === "1" ||
-    process.env.ALLOW_PREVIEW_IFRAME === "1" ||
-    Boolean(process.env.APP_URL);
 
   const token = req.cookies.get(COOKIE_NAME)?.value;
   if (!token) {

@@ -52,7 +52,9 @@ function popupResultHtml(opts: {
   const safeEscapedStatus = statusText
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 
   const html = `<!doctype html>
 <html lang="en">
@@ -113,11 +115,8 @@ function popupResultHtml(opts: {
       var targetOrigin = ${safeTargetOrigin};
 
       try {
-        if (window.opener && !window.opener.closed) {
+        if (window.opener && !window.opener.closed && targetOrigin && targetOrigin !== "*") {
           window.opener.postMessage(data, targetOrigin);
-          if (targetOrigin !== "*") {
-            window.opener.postMessage(data, "*");
-          }
         }
       } catch (e) {}
 

@@ -41,6 +41,7 @@ export async function loginAction(_prev: ActionResult | null, fd: FormData): Pro
   const ip = await getClientIp();
   const rate = checkLogin(ip, email);
   if (!rate.allowed) {
+    writeAudit({ actorId: null, action: "login.rate_limited", target: email, result: "error", message: `ip=${ip}` });
     return { ok: false, error: rate.reason };
   }
   // Counted as a failure right away, before anything is awaited: attempts
@@ -214,14 +215,23 @@ export async function verifyTotpAction(_prev: ActionResult | null, fd: FormData)
 export async function changePasswordAction(_prev: ActionResult | null, fd: FormData): Promise<ActionResult> {
   const s = await fullSession();
   if (!s) return { ok: false, error: "not authenticated" };
+  const ip = await getClientIp();
+  const pwKey = `pwchange:${s.email}`;
+  const rate = checkLogin(ip, pwKey);
+  if (!rate.allowed) {
+    return { ok: false, error: rate.reason };
+  }
   const current = String(fd.get("current") ?? "");
   const next = String(fd.get("next") ?? "");
   if (next.length < 12) return { ok: false, error: "new password must be at least 12 chars" };
   const row = db().prepare(`SELECT password_hash FROM users WHERE id = ?`).get(s.userId) as { password_hash: string } | undefined;
   if (!row) return { ok: false, error: "user missing" };
   if (!(await verifyPassword(row.password_hash, current))) {
+    recordLoginAttempt(ip, pwKey, false);
+    writeAudit({ actorId: s.userId, action: "password.change.fail", result: "error", message: "wrong current password" });
     return { ok: false, error: "current password is wrong" };
   }
+  recordLoginAttempt(ip, pwKey, true);
   const newHash = await hashPassword(next);
   db().prepare(`UPDATE users SET password_hash = ? WHERE id = ?`).run(newHash, s.userId);
   // Sign out every other browser: whoever held a session under the old

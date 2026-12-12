@@ -5,6 +5,7 @@ import { getSetting } from "@/lib/settings";
 import { agent } from "@/lib/agent";
 import { tailscaleCard } from "@/lib/tailscale";
 import { detectPublicIp, getLiveAccessPublicState } from "@/lib/liveAccess";
+import { getEffectivePanelHost, getIpPanelAccessBlocked } from "@/lib/panelHostState";
 import { getSetupState, getFail2banPolicy } from "@/server-actions/setup";
 import { SETUP_STEPS } from "./steps";
 import { SETUP_APP_CATALOG } from "./catalog";
@@ -48,11 +49,15 @@ export default async function SetupPage() {
     .then((rows) => rows.length)
     .catch(() => 0);
 
+  const effectivePanelHost = getEffectivePanelHost() || config.panelHost;
+  const ipAccessBlocked = getIpPanelAccessBlocked();
+
   return (
     <Wizard
       steps={[...SETUP_STEPS]}
       initialStep={state.step}
-      panelHost={config.panelHost}
+      panelHost={effectivePanelHost}
+      ipAccessBlocked={ipAccessBlocked}
       adminEmail={config.bootstrapEmail ?? ""}
       acmeEmail={acmeEmail}
       nsPair={nsPair}

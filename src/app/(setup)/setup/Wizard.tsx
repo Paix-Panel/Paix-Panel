@@ -14,7 +14,9 @@ import { setSettingAction } from "@/server-actions/settings";
 import {
   setPanelHostAction,
   completePanelHostSetupAction,
+  toggleIpPanelAccessAction,
 } from "@/server-actions/panelHost";
+import { enableZoneAction, type ActionResult } from "@/server-actions/domains";
 import { changePasswordAction } from "@/server-actions/auth";
 import { addSshKeyAction, setSshServerConfigAction } from "@/server-actions/ssh";
 import SshServerForm from "@/app/(panel)/settings/SshServerForm";
@@ -68,15 +70,17 @@ type Props = {
   tailscale: TailscaleCard | null;
   /** This admin already changed their password (an ok audit row). */
   passwordChanged: boolean;
+  /** Whether direct IP and IP:Port panel access is currently locked. */
+  ipAccessBlocked: boolean;
 };
 
 const STEP_LABELS: Record<SetupStep, string> = {
-  welcome: "Welcome",
+  welcome: "Startup IP",
   network: "IP / No-IP",
-  hostname: "Hostname",
-  services: "Services",
+  nameservers: "Domain & Nameservers",
   acme: "SSL email",
-  nameservers: "Nameservers",
+  hostname: "Host panel domain",
+  services: "Services",
   security: "Security",
   apps: "Apps",
   password: "Password",
@@ -124,6 +128,7 @@ export default function Wizard(props: Props) {
       {step === "welcome" && (
         <WelcomeStep
           panelHost={props.panelHost}
+          detectedIp={props.detectedPublicIp}
           adminEmail={props.adminEmail}
           onNext={() => goTo(next()!)}
         />
@@ -133,6 +138,15 @@ export default function Wizard(props: Props) {
           initial={props.liveAccess}
           detectedIp={props.detectedPublicIp}
           panelHost={props.panelHost}
+          onBack={() => goTo(prev())}
+          onNext={() => goTo(next()!)}
+        />
+      )}
+      {step === "nameservers" && (
+        <NameserversStep
+          initial={props.nsPair}
+          detectedIp={props.detectedPublicIp}
+          managedZones={props.managedZones}
           onBack={() => goTo(prev())}
           onNext={() => goTo(next()!)}
         />
@@ -148,6 +162,7 @@ export default function Wizard(props: Props) {
         <HostnameStep
           initial={props.panelHost}
           managedZones={props.managedZones}
+          ipAccessBlocked={props.ipAccessBlocked}
           onBack={() => goTo(prev())}
           onNext={() => goTo(next()!)}
         />
@@ -155,13 +170,6 @@ export default function Wizard(props: Props) {
       {step === "services" && (
         <ServicesStep
           initial={props.initialServices}
-          onBack={() => goTo(prev())}
-          onNext={() => goTo(next()!)}
-        />
-      )}
-      {step === "nameservers" && (
-        <NameserversStep
-          initial={props.nsPair}
           onBack={() => goTo(prev())}
           onNext={() => goTo(next()!)}
         />
@@ -196,36 +204,49 @@ export default function Wizard(props: Props) {
 
 function WelcomeStep({
   panelHost,
+  detectedIp,
   adminEmail,
   onNext,
 }: {
   panelHost: string;
+  detectedIp: string | null;
   adminEmail: string;
   onNext: () => void;
 }) {
   return (
     <section className={styles.card}>
-      <h2 className={styles.cardTitle}>Welcome</h2>
+      <h2 className={styles.cardTitle}>IP-first startup ready</h2>
       <p className={styles.cardSub}>
-        The installer brought the panel online. We&apos;ll walk through the choices that
-        weren&apos;t made for you yet: who Let&apos;s Encrypt contacts, the panel&apos;s
-        hostname, which services are healthy, your nameserver pair, brute-force thresholds
-        and SSH login, optional apps such as Tailscale, and a new admin password.
+        The installer brought Paix Panel online directly using your server IP so you do not need
+        any domain or email during CLI setup. Inside this guided flow you will configure:
+        <strong> Domain &amp; Nameservers</strong> (<span className={shared.code}>ns1/ns2</span>),
+        your <strong>SSL contact email</strong>, your <strong>Host Panel Domain</strong> (e.g.{" "}
+        <span className={shared.code}>panel.yourdomain.com</span>) with an optional{" "}
+        <strong>Direct IP &amp; IP:Port lock switch</strong>, security hardening, and your new
+        admin password.
       </p>
       <ul style={{ display: "flex", flexDirection: "column", gap: 6, listStyle: "none" }}>
         <li>
-          <span className={shared.muted}>Panel host:</span>{" "}
-          <span className={shared.code}>{panelHost}</span>
+          <span className={shared.muted}>Current startup host:</span>{" "}
+          <span className={shared.code}>{panelHost || detectedIp || "server-ip"}</span>
         </li>
+        {detectedIp && (
+          <li>
+            <span className={shared.muted}>Detected server IP (for glue records):</span>{" "}
+            <span className={shared.code}>{detectedIp}</span>
+          </li>
+        )}
         <li>
-          <span className={shared.muted}>Admin email:</span>{" "}
-          <span className={shared.code}>{adminEmail || "(not set in /etc/vps-panel/.env)"}</span>
+          <span className={shared.muted}>Admin login email:</span>{" "}
+          <span className={shared.code}>{adminEmail || "(bootstrap admin)"}</span>
         </li>
       </ul>
       <div className={styles.footer}>
-        <span className={shared.muted}>You can&apos;t reach the dashboard until this is done.</span>
+        <span className={shared.muted}>
+          Configure everything step by step below, or skip optional domain steps for later.
+        </span>
         <button className={shared.btn} onClick={onNext}>
-          Get started
+          Start setup
         </button>
       </div>
     </section>
@@ -282,32 +303,36 @@ function NetworkStep({
 function HostnameStep({
   initial,
   managedZones,
+  ipAccessBlocked,
   onBack,
   onNext,
 }: {
   initial: string;
   managedZones: string[];
+  ipAccessBlocked: boolean;
   onBack: () => void;
   onNext: () => void;
 }) {
   const looksLikeIp = /^[0-9.]+$/.test(initial);
   return (
     <section className={styles.card}>
-      <h2 className={styles.cardTitle}>Panel hostname</h2>
+      <h2 className={styles.cardTitle}>Host panel domain &amp; IP:Port lock</h2>
       <p className={styles.cardSub}>
         {looksLikeIp || !initial ? (
           <>
             Right now the panel answers on{" "}
-            <span className={shared.code}>{`http://${initial || "<server-ip>"}`}</span>{" "}
-            with non-Secure cookies. Set a real FQDN here to switch nginx, Postfix,
-            and Dovecot over to it (and unlock HTTPS later). Skip to keep IP-only
-            mode — you can do this from Settings any time.
+            <span className={shared.code}>{`http://${initial || "<server-ip>"}`}</span>. Set your
+            custom <strong>Host Panel Domain</strong> (such as{" "}
+            <span className={shared.code}>panel.yourdomain.com</span> or any hostname you choose) to
+            configure nginx, SSL HTTPS, Postfix, and Dovecot. Once saved, you can optionally toggle
+            the switch below to lock direct <span className={shared.code}>IP:Port</span> access or
+            keep both open.
           </>
         ) : (
           <>
-            Currently set to <span className={shared.code}>{initial}</span>. Change
-            it to point the panel at a different domain, or clear it to revert to
-            IP-only mode.
+            Host Panel Domain is set to <span className={shared.code}>{initial}</span>. Update it
+            below, clear it to return to IP-only mode, or use the switch below to lock or allow
+            direct <span className={shared.code}>IP:Port</span> access.
           </>
         )}
       </p>
@@ -316,13 +341,14 @@ function HostnameStep({
         saveAction={setPanelHostAction}
         completeAction={completePanelHostSetupAction}
         managedZones={managedZones}
+        ipAccessBlocked={ipAccessBlocked}
+        toggleIpLockAction={toggleIpPanelAccessAction}
       />
       <p className={shared.muted} style={{ fontSize: 12, marginTop: 12 }}>
-        Saving rewrites the nginx vhost, Postfix <span className={shared.code}>myhostname</span>,
-        Dovecot <span className={shared.code}>postmaster_address</span>, and the
-        env file. The panel then restarts in a few seconds — you&apos;ll need to
-        reopen it and log in again before resuming the wizard: at the new URL, or by
-        the server&apos;s IP until the name&apos;s DNS points here.
+        Saving the Host Panel Domain updates nginx, Postfix <span className={shared.code}>myhostname</span>,
+        Dovecot <span className={shared.code}>postmaster_address</span>, and restarts the panel
+        service. If you leave the Direct IP switch open, you can still reach the panel by IP until
+        your DNS propagates.
       </p>
       <div className={styles.footer}>
         <button className={shared.btnGhost} onClick={onBack}>
@@ -521,24 +547,45 @@ function AcmeStep({
 
 function NameserversStep({
   initial,
+  detectedIp,
+  managedZones,
   onBack,
   onNext,
 }: {
   initial: string;
+  detectedIp: string | null;
+  managedZones: string[];
   onBack: () => void;
   onNext: () => void;
 }) {
   const [saved, setSaved] = useState(initial !== "");
+  const [zoneList, setZoneList] = useState<string[]>(managedZones);
+  const [zoneInput, setZoneInput] = useState("");
+  const [zoneState, zoneFormAction, zonePending] = useActionState<
+    ActionResult | null,
+    FormData
+  >(async (prev, fd) => {
+    const res = await enableZoneAction(prev, fd);
+    const z = String(fd.get("zone") ?? "").trim().toLowerCase();
+    if (res.ok && z && !zoneList.includes(z)) {
+      setZoneList((list) => [...list, z]);
+      setZoneInput("");
+    }
+    return res;
+  }, null);
+
   return (
     <section className={styles.card}>
-      <h2 className={styles.cardTitle}>DNS nameservers</h2>
+      <h2 className={styles.cardTitle}>Domain &amp; DNS nameservers</h2>
       <p className={styles.cardSub}>
-        Authoritative nameservers used when the panel creates a PowerDNS zone, e.g.{" "}
-        <span className={shared.code}>ns1.example.com</span> and{" "}
-        <span className={shared.code}>ns2.example.com</span>. Make sure glue records at your
-        registrar point both names back at this server&apos;s public IP. Leave both blank to
-        fall back to per-zone defaults.
+        Configure your authoritative nameserver pair (e.g.{" "}
+        <span className={shared.code}>ns1.yourdomain.com</span> and{" "}
+        <span className={shared.code}>ns2.yourdomain.com</span>) and optionally register your
+        primary domain zone right here. At your domain registrar, point glue records for{" "}
+        <span className={shared.code}>ns1</span> and <span className={shared.code}>ns2</span> to{" "}
+        <span className={shared.code}>{detectedIp || "this server's public IP"}</span>.
       </p>
+
       <NameserverPairForm
         value={initial}
         action={async (next) => {
@@ -547,6 +594,57 @@ function NameserversStep({
           return r;
         }}
       />
+
+      <hr style={{ border: 0, borderTop: "1px solid var(--border)", margin: "18px 0" }} />
+
+      <div>
+        <div className={shared.sectionTitle}>Primary domain zone (optional)</div>
+        <p className={shared.muted} style={{ marginBottom: 10 }}>
+          Add your apex domain (e.g. <span className={shared.code}>yourdomain.com</span>) so
+          PowerDNS creates SOA, NS, A, MX, and SPF records automatically. Next, you&apos;ll set your{" "}
+          <strong>Host panel domain</strong> (like{" "}
+          <span className={shared.code}>panel.yourdomain.com</span>).
+        </p>
+        <form
+          action={zoneFormAction}
+          style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}
+        >
+          <input
+            name="zone"
+            type="text"
+            value={zoneInput}
+            onChange={(e) => setZoneInput(e.target.value)}
+            placeholder="yourdomain.com"
+            className={shared.input}
+            style={{ flex: 1, minWidth: 240 }}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button
+            type="submit"
+            className={shared.btnGhost}
+            disabled={zonePending || !zoneInput.trim()}
+          >
+            {zonePending ? "Creating..." : "Create DNS zone"}
+          </button>
+        </form>
+        {zoneState?.ok === false && (
+          <div className={shared.error} style={{ marginTop: 8 }}>
+            {zoneState.error}
+          </div>
+        )}
+        {zoneState?.ok === true && (
+          <div className={shared.notice} style={{ marginTop: 8 }}>
+            DNS zone created and ready for nameservers.
+          </div>
+        )}
+        {zoneList.length > 0 && (
+          <p className={shared.muted} style={{ fontSize: 12, marginTop: 8 }}>
+            Active zones: <span className={shared.code}>{zoneList.join(", ")}</span>
+          </p>
+        )}
+      </div>
+
       <div className={styles.footer}>
         <button className={shared.btnGhost} onClick={onBack}>
           Back

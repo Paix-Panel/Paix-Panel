@@ -5,12 +5,23 @@ import { agent } from "@/lib/agent";
 import { requirePermission } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { setSetting } from "@/lib/settings";
+import { isValidDomainHostname, writeIpPanelLockState } from "@/lib/ipPanelLock";
+import {
+  EFFECTIVE_HOST_KEY,
+  IP_LOCK_SETTING_KEY,
+  getEffectivePanelHost,
+  getIpPanelAccessBlocked,
+} from "@/lib/panelHostState";
 
 export type StartResult =
   | { ok: true; taskId: string }
   | { ok: false; error: string };
 
 export type CompleteResult = { ok: true } | { ok: false; error: string };
+export type ToggleIpLockResult =
+  | { ok: true; blocked: boolean }
+  | { ok: false; error: string };
 
 function validateHost(raw: string): string | null {
   if (raw === "") return null;
@@ -57,6 +68,16 @@ export async function setPanelHostAction(
   }
   try {
     const r = await agent.system.setPanelHost(trimmed, opts);
+    if (trimmed === "") {
+      // Never leave Direct IP Lock active if reverting to IP-only mode.
+      setSetting(EFFECTIVE_HOST_KEY, "");
+      setSetting(IP_LOCK_SETTING_KEY, "false");
+      writeIpPanelLockState({ blockDirectIp: false, panelHost: "" });
+    } else {
+      setSetting(EFFECTIVE_HOST_KEY, trimmed);
+      const currentlyBlocked = getIpPanelAccessBlocked();
+      writeIpPanelLockState({ blockDirectIp: currentlyBlocked, panelHost: trimmed });
+    }
     writeAudit({
       actorId: s.userId,
       action: "panel-host.set",
@@ -64,6 +85,8 @@ export async function setPanelHostAction(
       result: "ok",
       message: `task ${r.task_id}`,
     });
+    revalidatePath("/settings");
+    revalidatePath("/setup");
     return { ok: true, taskId: r.task_id };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -80,15 +103,7 @@ export async function setPanelHostAction(
 
 /**
  * Called by `PanelHostForm` once the agent task fires `Done(succeeded)`.
- * The agent has already created the PowerDNS zone(s) and (optionally)
- * issued the cert; this action backfills the panel SQLite `domains` table
- * so the new hostname (and its parent, if one was created) show up under
- * `/domains` as managed zones.
- *
- * `host` is the panel hostname the user just saved. We re-query the agent
- * for the current zone list so we never insert a row for a zone that
- * doesn't actually exist (e.g. if SSL succeeded but DNS creation had a
- * race we couldn't see from the SSE stream).
+ * Backfills the panel SQLite `domains` table and syncs `panel.effective_host`.
  */
 export async function completePanelHostSetupAction(
   host: string,
@@ -96,9 +111,20 @@ export async function completePanelHostSetupAction(
   const s = await requirePermission("settings");
   const trimmed = host.trim().toLowerCase();
   if (trimmed === "") {
+    setSetting(EFFECTIVE_HOST_KEY, "");
+    setSetting(IP_LOCK_SETTING_KEY, "false");
+    writeIpPanelLockState({ blockDirectIp: false, panelHost: "" });
+    revalidatePath("/settings");
+    revalidatePath("/setup");
     return { ok: true };
   }
   try {
+    setSetting(EFFECTIVE_HOST_KEY, trimmed);
+    writeIpPanelLockState({
+      blockDirectIp: getIpPanelAccessBlocked(),
+      panelHost: trimmed,
+    });
+
     const zones = await agent.dns.listZones().catch(() => []);
     const zoneSet = new Set(zones.map((z) => z.name));
     const labels = trimmed.split(".");
@@ -107,9 +133,6 @@ export async function completePanelHostSetupAction(
       `INSERT OR IGNORE INTO domains (name) VALUES (?)`,
     );
 
-    // If the agent created/used a parent zone, register it. We walk
-    // labels right-to-left and pick the first ancestor that's now
-    // managed.
     let parentZone: string | null = null;
     for (let i = 1; i < labels.length; i++) {
       const candidate = labels.slice(i).join(".");
@@ -123,7 +146,6 @@ export async function completePanelHostSetupAction(
       if (info.changes > 0) inserted += 1;
     }
 
-    // If the host itself became its own zone (no managed parent), register it.
     if (!parentZone && zoneSet.has(trimmed)) {
       const info = stmt.run(trimmed);
       if (info.changes > 0) inserted += 1;
@@ -137,6 +159,8 @@ export async function completePanelHostSetupAction(
       message: `inserted ${inserted} domains row(s)`,
     });
     revalidatePath("/domains");
+    revalidatePath("/settings");
+    revalidatePath("/setup");
     return { ok: true };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -149,4 +173,45 @@ export async function completePanelHostSetupAction(
     });
     return { ok: false, error: msg };
   }
+}
+
+/**
+ * Optional switch to close/block direct IP and IP:Port access to the panel
+ * once a Host Panel Domain (e.g. `panel.domain.com`) has been set, or leave
+ * it open if the operator prefers dual access.
+ */
+export async function toggleIpPanelAccessAction(
+  block: boolean,
+): Promise<ToggleIpLockResult> {
+  const s = await requirePermission("settings");
+  const effectiveHost = getEffectivePanelHost();
+
+  if (block && !isValidDomainHostname(effectiveHost)) {
+    return {
+      ok: false,
+      error:
+        "Save a valid Host Panel Domain (e.g. panel.yourdomain.com) first before locking IP / IP:Port access.",
+    };
+  }
+
+  const nextBlocked = Boolean(block);
+  setSetting(IP_LOCK_SETTING_KEY, nextBlocked ? "true" : "false");
+  writeIpPanelLockState({
+    blockDirectIp: nextBlocked,
+    panelHost: isValidDomainHostname(effectiveHost) ? effectiveHost : "",
+  });
+
+  writeAudit({
+    actorId: s.userId,
+    action: "panel.ip_lock.toggle",
+    target: effectiveHost || "ip-only",
+    result: "ok",
+    message: nextBlocked
+      ? "direct IP and IP:Port access locked (domain-only)"
+      : "direct IP and IP:Port access kept open",
+  });
+
+  revalidatePath("/settings");
+  revalidatePath("/setup");
+  return { ok: true, blocked: nextBlocked };
 }

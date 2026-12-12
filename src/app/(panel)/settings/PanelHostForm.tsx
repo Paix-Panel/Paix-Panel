@@ -28,6 +28,19 @@ type StartResult =
   | { ok: true; taskId: string }
   | { ok: false; error: string };
 type CompleteResult = { ok: true } | { ok: false; error: string };
+type ToggleIpLockResult =
+  | { ok: true; blocked: boolean }
+  | { ok: false; error: string };
+
+function isDomainHostname(raw: string): boolean {
+  const s = raw.trim().toLowerCase();
+  if (!s || !s.includes(".")) return false;
+  if (/^[0-9.]+$/.test(s)) return false;
+  if (s.includes(":")) return false;
+  return /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/.test(
+    s,
+  );
+}
 
 type Phase =
   | { kind: "idle" }
@@ -68,6 +81,8 @@ export default function PanelHostForm({
   completeAction,
   managedZones = [],
   certStatus = null,
+  ipAccessBlocked = false,
+  toggleIpLockAction,
 }: {
   value: string;
   saveAction: (
@@ -87,15 +102,22 @@ export default function PanelHostForm({
    * cert" (Save still wins when the operator typed a different hostname).
    */
   certStatus?: CertStatus | null;
+  ipAccessBlocked?: boolean;
+  toggleIpLockAction?: (block: boolean) => Promise<ToggleIpLockResult>;
 }) {
-  const [text, setText] = useState(value);
+  const initialDomain = isDomainHostname(value) ? value : "";
+  const [text, setText] = useState(initialDomain);
+  const [savedHost, setSavedHost] = useState(initialDomain);
+  const [ipLocked, setIpLocked] = useState(Boolean(ipAccessBlocked && initialDomain));
+  const [lockNotice, setLockNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [lockPending, startLock] = useTransition();
   const [pending, start] = useTransition();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [createParentZone, setCreateParentZone] = useState(true);
   const [issueSsl, setIssueSsl] = useState(true);
 
-  const trimmed = text.trim();
-  const dirty = trimmed !== value;
+  const trimmed = text.trim().toLowerCase();
+  const dirty = trimmed !== savedHost;
   // The agent's /system/panel-host is idempotent — re-running with the same
   // hostname is the canonical "issue / re-issue the panel cert" path. So
   // Save is enabled whenever there's a hostname, not just when the value
@@ -150,7 +172,12 @@ export default function PanelHostForm({
         setPhase({ kind: "error", error: r.error });
         return;
       }
-      if (intent === "clear") setText("");
+      if (intent === "clear") {
+        setText("");
+        setSavedHost("");
+        setIpLocked(false);
+        setLockNotice(null);
+      }
       setPhase({ kind: "running", intent, taskId: r.taskId });
     });
   };
@@ -159,10 +186,33 @@ export default function PanelHostForm({
     if (phase.kind !== "running") return;
     const intent = phase.intent;
     if (status === "succeeded" && intent === "save" && trimmed.length > 0) {
-      // Fire and forget — surface failures from the audit log if needed.
+      setSavedHost(trimmed);
       void completeAction(trimmed);
+    } else if (status === "succeeded" && intent === "clear") {
+      setSavedHost("");
+      setIpLocked(false);
     }
     setPhase({ kind: "done", intent, status, taskId: phase.taskId });
+  };
+
+  const onToggleIpLock = () => {
+    if (!toggleIpLockAction || lockPending || !isDomainHostname(savedHost)) return;
+    const nextState = !ipLocked;
+    setLockNotice(null);
+    startLock(async () => {
+      const res = await toggleIpLockAction(nextState);
+      if (!res.ok) {
+        setLockNotice({ ok: false, text: res.error });
+        return;
+      }
+      setIpLocked(res.blocked);
+      setLockNotice({
+        ok: true,
+        text: res.blocked
+          ? `Direct IP and IP:Port access locked — panel now answers via ${savedHost}.`
+          : `Direct IP and IP:Port access kept open alongside ${savedHost}.`,
+      });
+    });
   };
 
   const closeDoneDialog = () => {
@@ -178,7 +228,7 @@ export default function PanelHostForm({
 
   return (
     <div>
-      {certStatus && (
+      {certStatus && isDomainHostname(savedHost) && (
         <div
           style={{
             display: "flex",
@@ -229,7 +279,7 @@ export default function PanelHostForm({
         >
           {idleButtonLabel}
         </button>
-        {value && (
+        {savedHost && (
           <button
             className={styles.btnGhost}
             onClick={onClearClick}
@@ -243,6 +293,128 @@ export default function PanelHostForm({
       {phase.kind === "error" && (
         <div className={styles.error} style={{ marginTop: 8 }}>
           {phase.error}
+        </div>
+      )}
+
+      {toggleIpLockAction && (
+        <div
+          style={{
+            marginTop: 14,
+            padding: "12px 14px",
+            borderRadius: "var(--radius)",
+            border: ipLocked
+              ? "1px solid rgba(84, 209, 140, 0.45)"
+              : "1px solid var(--border)",
+            background: "var(--bg-elev-2)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <div style={{ fontWeight: 600, fontSize: 13 }}>
+                Direct IP &amp; IP:Port Panel Access
+              </div>
+              <div className={styles.muted} style={{ fontSize: 12, marginTop: 2 }}>
+                {isDomainHostname(savedHost) ? (
+                  ipLocked ? (
+                    <>
+                      Locked to <span className={styles.code}>{savedHost}</span>. Requests hitting{" "}
+                      <span className={styles.code}>SERVER_IP</span> or{" "}
+                      <span className={styles.code}>IP:PORT</span> directly are blocked with HTTP 403.
+                    </>
+                  ) : (
+                    <>
+                      Open on both <span className={styles.code}>{savedHost}</span> and direct{" "}
+                      <span className={styles.code}>SERVER_IP / IP:PORT</span>. Toggle the switch to
+                      close direct IP access once your DNS is live.
+                    </>
+                  )
+                ) : (
+                  <>
+                    Save a Host Panel Domain above (e.g.{" "}
+                    <span className={styles.code}>panel.yourdomain.com</span>) to unlock the switch
+                    that closes direct <span className={styles.code}>IP:Port</span> panel access.
+                  </>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={ipLocked}
+              aria-label="Lock direct IP and IP:Port access"
+              onClick={onToggleIpLock}
+              disabled={!isDomainHostname(savedHost) || lockPending}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "6px 10px",
+                borderRadius: 6,
+                border: ipLocked
+                  ? "1px solid rgba(84, 209, 140, 0.55)"
+                  : "1px solid var(--border-strong)",
+                background: ipLocked ? "rgba(84, 209, 140, 0.14)" : "var(--bg)",
+                color: "var(--text)",
+                cursor: !isDomainHostname(savedHost) || lockPending ? "not-allowed" : "pointer",
+                opacity: !isDomainHostname(savedHost) || lockPending ? 0.55 : 1,
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            >
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "relative",
+                  width: 36,
+                  height: 20,
+                  borderRadius: 12,
+                  background: ipLocked ? "var(--ok)" : "var(--border-strong)",
+                  transition: "background 0.15s ease",
+                  display: "inline-block",
+                }}
+              >
+                <span
+                  style={{
+                    position: "absolute",
+                    top: 2,
+                    left: ipLocked ? 18 : 2,
+                    width: 16,
+                    height: 16,
+                    borderRadius: "50%",
+                    background: "#ffffff",
+                    transition: "left 0.15s ease",
+                  }}
+                />
+              </span>
+              <span>
+                {lockPending
+                  ? "Applying..."
+                  : ipLocked
+                    ? "Locked (Domain Only)"
+                    : "Open (Allow IP:Port)"}
+              </span>
+            </button>
+          </div>
+          {lockNotice && (
+            <div
+              className={lockNotice.ok ? styles.notice : styles.error}
+              style={{ marginBottom: 0, fontSize: 12 }}
+            >
+              {lockNotice.text}
+            </div>
+          )}
         </div>
       )}
 

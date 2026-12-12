@@ -28,6 +28,7 @@
  * with `actorId: null` and `message: "via=mcp ip=<client> scope=<scope>"`.
  */
 
+import { isIP } from "node:net";
 import { NextRequest } from "next/server";
 import { writeAudit } from "@/lib/audit";
 import { getMcpTokenInfo, verifyMcpToken, type McpScope } from "@/lib/mcpToken";
@@ -75,11 +76,16 @@ type Caller = { scope: McpScope; ip: string };
 /** nginx sets X-Real-IP; the panel only listens on 127.0.0.1, so it is the
  *  real client address. */
 function clientIp(req: NextRequest): string {
-  return (
-    req.headers.get("x-real-ip") ||
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown"
-  );
+  const real = req.headers.get("x-real-ip")?.trim();
+  if (real && isIP(real) !== 0) return real;
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) {
+    for (const part of xff.split(",")) {
+      const candidate = part.trim();
+      if (isIP(candidate) !== 0) return candidate;
+    }
+  }
+  return "unknown";
 }
 
 // Rate limits, per client address, kept in this process.

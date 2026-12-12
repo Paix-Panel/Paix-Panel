@@ -1,4 +1,5 @@
 import "server-only";
+import { isIP } from "node:net";
 import type { NextRequest } from "next/server";
 import { nodeIdentity } from "./identity";
 import {
@@ -186,7 +187,16 @@ export type SignedRequest = { key: string; nonce: string; body: Record<string, u
 
 /** nginx sets X-Real-IP; the panel only listens on 127.0.0.1. */
 export function clientIp(req: NextRequest): string {
-  return req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const real = req.headers.get("x-real-ip")?.trim();
+  if (real && isIP(real) !== 0) return real;
+  const xff = req.headers.get("x-forwarded-for");
+  if (xff) {
+    for (const part of xff.split(",")) {
+      const candidate = part.trim();
+      if (isIP(candidate) !== 0) return candidate;
+    }
+  }
+  return "unknown";
 }
 
 /**

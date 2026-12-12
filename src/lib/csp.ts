@@ -32,6 +32,7 @@ export function contentSecurityPolicy(nonce?: string): string {
     "img-src 'self' data: blob:",
     "font-src 'self'",
     "connect-src 'self'",
+    "object-src 'none'",
     allowPreviewIframe
       ? "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.run.app"
       : "frame-ancestors 'none'",

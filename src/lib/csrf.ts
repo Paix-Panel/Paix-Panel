@@ -11,6 +11,13 @@
  * Returns why the request is refused, or null when it may go on.
  */
 export function originRefusal(headers: Headers): { status: 400 | 403; message: string } | null {
+  const fetchSite = (headers.get("sec-fetch-site") ?? "").trim().toLowerCase();
+  const allowPreviewIframe =
+    process.env.ALLOW_PREVIEW_IFRAME === "1" || Boolean(process.env.APP_URL);
+  if (fetchSite === "cross-site" && !allowPreviewIframe) {
+    return { status: 403, message: "cross-site request blocked" };
+  }
+
   const origin = headers.get("origin");
   if (!origin) return null;
   let originHost: string;
@@ -19,10 +26,20 @@ export function originRefusal(headers: Headers): { status: 400 | 403; message: s
   } catch {
     return { status: 400, message: "invalid origin" };
   }
+
+  let appUrlHost: string | null = null;
+  if (process.env.APP_URL) {
+    try {
+      appUrlHost = new URL(process.env.APP_URL).host.toLowerCase();
+    } catch {
+      appUrlHost = null;
+    }
+  }
+
   const allowed = new Set(
     [
       headers.get("host"),
-      headers.get("x-forwarded-host"),
+      appUrlHost,
       process.env.PANEL_HOST,
       process.env.PANEL_HOST ? `${process.env.PANEL_HOST}:10000` : null,
       process.env.PANEL_HOST ? `${process.env.PANEL_HOST}:3000` : null,
@@ -34,6 +51,9 @@ export function originRefusal(headers: Headers): { status: 400 | 403; message: s
       .filter((h): h is string => !!h)
       .map((h) => h.toLowerCase()),
   );
+  if (allowPreviewIframe && originHost.endsWith(".run.app")) {
+    return null;
+  }
   if (!allowed.has(originHost)) {
     return { status: 403, message: "origin mismatch" };
   }

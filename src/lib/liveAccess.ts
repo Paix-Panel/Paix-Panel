@@ -573,6 +573,7 @@ export async function runLiveAccessSync(opts?: {
       const res = await fetch(target, {
         method: "GET",
         headers: { "User-Agent": "PaixPanel-LiveSync/1.0" },
+        redirect: "error",
         signal: AbortSignal.timeout(8000),
         cache: "no-store",
       });

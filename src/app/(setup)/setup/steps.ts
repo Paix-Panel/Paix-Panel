@@ -1,12 +1,13 @@
-// "acme" comes before "hostname": the hostname step can issue the panel's
-// certificate, and Let's Encrypt registers with the SSL contact email.
+// First startup uses the server IP. Inside the panel, operators configure
+// Domain & Nameservers first, then SSL email, then Host Panel Domain
+// (panel.domain.com) + optional IP/IP:Port access lock switch.
 export const SETUP_STEPS = [
   "welcome",
   "network",
+  "nameservers",
   "acme",
   "hostname",
   "services",
-  "nameservers",
   "security",
   "apps",
   "password",

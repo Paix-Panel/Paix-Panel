@@ -2,6 +2,7 @@
 server {
     __LISTEN__
     server_name __PANEL_HOST__;
+    server_tokens off;
     # Settings > Panel access. Empty file = no restriction.
     include /etc/nginx/vps-panel-access.conf;
 

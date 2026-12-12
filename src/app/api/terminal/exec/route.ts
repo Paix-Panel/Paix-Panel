@@ -4,6 +4,7 @@ import { relayBody } from "@/lib/agent";
 import { config } from "@/lib/config";
 import { getSession, hasPermission } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
+import { originRefusal } from "@/lib/csrf";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,6 +22,9 @@ export const runtime = "nodejs";
  * command you'd want a record of.
  */
 export async function POST(req: NextRequest) {
+  const refused = originRefusal(req.headers);
+  if (refused) return new Response(refused.message, { status: refused.status });
+
   const session = await getSession();
   if (!session || session.needsTotp) {
     return new Response("unauthorized", { status: 401 });
@@ -44,20 +48,29 @@ export async function POST(req: NextRequest) {
 
   const cwd = (body.cwd ?? "").trim();
   const command = (body.command ?? "").trim();
-  if (!cwd.startsWith("/")) {
-    return new Response("cwd must be an absolute path", { status: 400 });
+  if (!cwd.startsWith("/") || cwd.includes("\0") || cwd.split("/").includes("..")) {
+    return new Response("cwd must be a clean absolute path", { status: 400 });
   }
-  if (!command) {
+  if (!command || command.includes("\0")) {
     return new Response("command must not be empty", { status: 400 });
   }
 
   const runAs = (body.run_as ?? "").trim();
+  if (runAs && !/^[a-z_][a-z0-9_-]{0,31}$/.test(runAs)) {
+    return new Response("invalid run_as username", { status: 400 });
+  }
+
+  const timeoutSecs =
+    typeof body.timeout_secs === "number" && Number.isFinite(body.timeout_secs)
+      ? Math.min(3600, Math.max(1, Math.round(body.timeout_secs)))
+      : undefined;
+
   // Env files are paths, so they get the same treatment as any other path the
   // browser supplies: absolute only, no traversal. The agent skips missing
   // ones, but it will happily source anything it's handed — sourcing a file is
   // executing it, so the panel decides the list, not a crafted request.
   const envFiles = (body.env_files ?? [])
-    .filter((f) => typeof f === "string" && f.startsWith("/") && !f.includes(".."))
+    .filter((f) => typeof f === "string" && f.startsWith("/") && !f.includes("..") && !f.includes("\0"))
     .slice(0, 8);
 
   writeAudit({
@@ -110,7 +123,7 @@ export async function POST(req: NextRequest) {
   const payload = JSON.stringify({
     cwd,
     command,
-    timeout_secs: body.timeout_secs,
+    timeout_secs: timeoutSecs,
     run_as: runAs || undefined,
     env_files: envFiles,
   });

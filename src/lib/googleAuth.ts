@@ -71,19 +71,33 @@ export function clearGoogleAuthConfig() {
     .run(KEY_ENABLED, KEY_CLIENT_ID, KEY_CLIENT_SECRET);
 }
 
+function isSafeHostHeader(raw: string): boolean {
+  if (!raw || raw.length > 255) return false;
+  if (/[\s/@\\]/.test(raw)) return false;
+  return /^[a-zA-Z0-9.\[\]:-]+$/.test(raw);
+}
+
 export function resolveRequestOrigin(req: NextRequest): string {
-  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-  if (forwardedHost) {
-    const proto = forwardedProto || "https";
-    return `${proto}://${forwardedHost}`;
+  const host = req.headers.get("host")?.split(",")[0]?.trim() ?? "";
+  const forwardedProtoRaw = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase();
+  const safeProto = forwardedProtoRaw === "http" || forwardedProtoRaw === "https" ? forwardedProtoRaw : null;
+
+  const panelHost = config.panelHost.trim().toLowerCase();
+  const appUrl = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
+
+  if (appUrl && (!host || host.toLowerCase().endsWith(".run.app"))) {
+    return appUrl;
   }
-  const host = req.headers.get("host")?.split(",")[0]?.trim();
-  if (host) {
-    const proto = host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https";
+  if (panelHost && isSafeHostHeader(panelHost) && !/^(127\.0\.0\.1|localhost)$/.test(host.split(":")[0]?.toLowerCase() ?? "")) {
+    if (host.toLowerCase() === panelHost || host.toLowerCase().startsWith(`${panelHost}:`)) {
+      return `${safeProto ?? (config.cookieSecure ? "https" : "http")}://${host}`;
+    }
+  }
+  if (host && isSafeHostHeader(host)) {
+    const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+    const proto = safeProto ?? (isLocal ? "http" : config.cookieSecure ? "https" : "http");
     return `${proto}://${host}`;
   }
-  const appUrl = (process.env.APP_URL ?? "").trim().replace(/\/+$/, "");
   if (appUrl) return appUrl;
   return req.nextUrl.origin;
 }

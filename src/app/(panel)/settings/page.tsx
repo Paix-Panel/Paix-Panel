@@ -23,7 +23,9 @@ import {
 import {
   setPanelHostAction,
   completePanelHostSetupAction,
+  toggleIpPanelAccessAction,
 } from "@/server-actions/panelHost";
+import { getEffectivePanelHost, getIpPanelAccessBlocked } from "@/lib/panelHostState";
 import {
   generateMcpTokenAction,
   clearMcpTokenAction,
@@ -168,16 +170,19 @@ export default async function SettingsPage() {
   const hostname = await agent.system
     .hostname()
     .catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
-  const panelHostName = config.panelHost && !isIP(config.panelHost) ? config.panelHost : null;
+  const effectivePanelHost = getEffectivePanelHost();
+  const ipAccessBlocked = getIpPanelAccessBlocked();
+  const panelHostName =
+    effectivePanelHost && !isIP(effectivePanelHost) ? effectivePanelHost : null;
   const mailIp = await loadMailIpSettings();
   const privacy = await loadPrivacy();
   const liveAccess = getLiveAccessPublicState();
   const detectedPublicIp =
     liveAccess.status.lastIp ?? (await detectPublicIp().catch(() => null));
   const pdnsZones = await agent.dns.listZones().catch(() => []);
-  const panelHostCertStatus = config.panelHost
+  const panelHostCertStatus = effectivePanelHost
     ? await agent.sites
-        .status(config.panelHost)
+        .status(effectivePanelHost)
         .catch(() => ({
           cert_exists: false,
           cert_not_after: null,
@@ -222,11 +227,13 @@ export default async function SettingsPage() {
               <span className={styles.code}>/domains</span>.
             </p>
             <PanelHostForm
-              value={config.panelHost}
+              value={effectivePanelHost}
               saveAction={setPanelHostAction}
               completeAction={completePanelHostSetupAction}
               managedZones={pdnsZones.map((z) => z.name)}
               certStatus={panelHostCertStatus}
+              ipAccessBlocked={ipAccessBlocked}
+              toggleIpLockAction={toggleIpPanelAccessAction}
             />
           </div>
 
@@ -257,7 +264,7 @@ export default async function SettingsPage() {
             <ul style={{ display: "flex", flexDirection: "column", gap: 6, listStyle: "none" }}>
               <li>
                 <span className={styles.muted}>Panel host:</span>{" "}
-                <span className={styles.code}>{config.panelHost}</span>
+                <span className={styles.code}>{effectivePanelHost || config.panelHost}</span>
               </li>
               <li>
                 <span className={styles.muted}>Agent socket:</span>{" "}

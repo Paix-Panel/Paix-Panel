@@ -1,10 +1,17 @@
 import { NextRequest } from "next/server";
 import http from "node:http";
+import { isIP } from "node:net";
 import { Readable, Transform, pipeline } from "node:stream";
 import { config } from "@/lib/config";
 import { getSession, hasPermission } from "@/lib/auth";
 import { writeAudit } from "@/lib/audit";
 import { originRefusal } from "@/lib/csrf";
+import {
+  extractHostWithoutPort,
+  isLoopbackHost,
+  isValidDomainHostname,
+  readIpPanelLockState,
+} from "@/lib/ipPanelLock";
 import { uploadLimitMb } from "@/lib/uploadLimit";
 import { previewUploadFile } from "@/lib/agentPreview";
 
@@ -17,6 +24,18 @@ type Relayed = { code: number; body: string };
  * Streams an upload through to the agent.
  */
 export async function POST(req: NextRequest) {
+  const lockState = readIpPanelLockState();
+  if (lockState.blockDirectIp && isValidDomainHostname(lockState.panelHost)) {
+    const reqHost = extractHostWithoutPort(req.headers.get("host"));
+    const isPreviewHost = config.isPreviewMock && reqHost.endsWith(".run.app");
+    if (reqHost && !isLoopbackHost(reqHost) && !isPreviewHost && isIP(reqHost) !== 0) {
+      return new Response(
+        `Direct IP and IP:Port access to this panel is locked. Open the panel via https://${lockState.panelHost}/`,
+        { status: 403 },
+      );
+    }
+  }
+
   const refused = originRefusal(req.headers);
   if (refused) return new Response(refused.message, { status: refused.status });
 
@@ -27,13 +46,26 @@ export async function POST(req: NextRequest) {
 
   const sp = req.nextUrl.searchParams;
   const root = sp.get("root");
+  const relPath = sp.get("path") ?? "";
   const name = sp.get("name");
-  const isSqlDumpUpload = root === "drive" && (sp.get("path") ?? "") === "sql-dumps";
+  const isSqlDumpUpload = root === "drive" && relPath === "sql-dumps";
   if (!hasPermission(session, "files") && !(isSqlDumpUpload && hasPermission(session, "databases"))) {
     return new Response("forbidden", { status: 403 });
   }
   if (!root || !name) {
     return new Response("root and name are required", { status: 400 });
+  }
+  if (
+    !/^[a-z0-9_-]{1,32}$/.test(root) ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("\0") ||
+    relPath.includes("\0") ||
+    relPath.split(/[\\/]/).includes("..")
+  ) {
+    return new Response("invalid path or filename", { status: 400 });
   }
   if (!req.body) {
     return new Response("empty request body", { status: 400 });

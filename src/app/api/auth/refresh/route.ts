@@ -3,7 +3,9 @@ import { jwtVerify, SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
 import { COOKIE_NAME, REFRESH_COOKIE, config } from "@/lib/config";
 import { db } from "@/lib/db";
-import { resolveSessionTtl, REMEMBER_TTL_SECONDS } from "@/lib/auth";
+import { resolveSessionTtl, REMEMBER_TTL_SECONDS, type ImpersonationOrigin } from "@/lib/auth";
+import { originRefusal } from "@/lib/csrf";
+import { normalizeRole } from "@/lib/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +16,9 @@ function sqliteTimestamp(secondsAhead: number): string {
 }
 
 export async function POST(req: NextRequest) {
+  const refused = originRefusal(req.headers);
+  if (refused) return new NextResponse(refused.message, { status: refused.status });
+
   const refresh = req.cookies.get(REFRESH_COOKIE)?.value;
   if (!refresh) return new NextResponse("no refresh token", { status: 401 });
 
@@ -61,6 +66,18 @@ export async function POST(req: NextRequest) {
   // first refresh after a remembered login would silently downgrade the
   // 30-day cookie back to the configured `panel.session_ttl_minutes` default.
   const remember = Boolean(payload.remember);
+  const rawImp = payload.imp as Partial<ImpersonationOrigin> | undefined;
+  const impersonatedBy: ImpersonationOrigin | undefined =
+    rawImp &&
+    typeof rawImp.userId === "number" &&
+    typeof rawImp.email === "string" &&
+    typeof rawImp.role === "string"
+      ? {
+          userId: rawImp.userId,
+          email: rawImp.email,
+          role: normalizeRole(rawImp.role),
+        }
+      : undefined;
 
   const { accessSeconds, refreshSeconds } = remember
     ? { accessSeconds: REMEMBER_TTL_SECONDS, refreshSeconds: REMEMBER_TTL_SECONDS }
@@ -72,11 +89,12 @@ export async function POST(req: NextRequest) {
   const access = await new SignJWT({
     sub: String(userId),
     email: user.email,
-    role: user.role,
+    role: normalizeRole(user.role),
     needsTotp,
     remember,
     rjti: newRefreshJti,
     typ: "access",
+    ...(impersonatedBy ? { imp: impersonatedBy } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setJti(newAccessJti)
@@ -84,7 +102,13 @@ export async function POST(req: NextRequest) {
     .setExpirationTime(now + accessSeconds)
     .sign(secret);
 
-  const newRefresh = await new SignJWT({ sub: String(userId), typ: "refresh", needsTotp, remember })
+  const newRefresh = await new SignJWT({
+    sub: String(userId),
+    typ: "refresh",
+    needsTotp,
+    remember,
+    ...(impersonatedBy ? { imp: impersonatedBy } : {}),
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setJti(newRefreshJti)
     .setIssuedAt(now)

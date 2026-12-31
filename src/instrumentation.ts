@@ -12,4 +12,6 @@ export async function register() {
   startHousekeeping();
   const { startLiveSyncScheduler } = await import("./lib/liveAccess");
   startLiveSyncScheduler();
+  const { startDbBackupScheduler } = await import("./lib/dbBackups");
+  startDbBackupScheduler();
 }

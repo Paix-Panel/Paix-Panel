@@ -1,3 +1,4 @@
+import Link from "next/link";
 import AccessRestricted from "@/components/AccessRestricted/AccessRestricted";
 import { requireSession } from "@/lib/auth";
 import { hasPermission, isAdminRole, isDatabaseAllowed } from "@/lib/permissions";
@@ -8,6 +9,10 @@ import ServiceIcon from "@/components/ServiceIcon/ServiceIcon";
 import StatusBadge from "@/components/StatusBadge/StatusBadge";
 import { getServerAddress } from "@/lib/serverAddress";
 import { uploadLimitMb } from "@/lib/uploadLimit";
+import {
+  listDbBackupArchivesForUser,
+  listDbBackupSchedulesForUser,
+} from "@/lib/dbBackups";
 import styles from "@/components/page.module.css";
 import {
   createDatabaseAction,
@@ -107,6 +112,9 @@ export default async function DatabasesPage() {
       ])
     : [[], [], { available: false, enabled: [] as string[] }];
   const pgDbs = rawPgDbs.filter((d) => isDatabaseAllowed(session, d.name));
+  const dbSchedules = listDbBackupSchedulesForUser(session.userId, isAdmin);
+  const dbArchives = listDbBackupArchivesForUser(session.userId, isAdmin);
+  const activeScheduleCount = dbSchedules.filter((s) => s.enabled).length;
 
   return (
     <div>
@@ -120,6 +128,11 @@ export default async function DatabasesPage() {
             <code className={styles.code}> psql</code> (peer auth) — create,
             edit, and drop databases and roles right here.
           </div>
+        </div>
+        <div className={styles.actions}>
+          <Link href="/backups#db-auto-backups" className={styles.btn}>
+            Auto Database Backups ({activeScheduleCount} active · {dbArchives.length} saved)
+          </Link>
         </div>
       </div>
 

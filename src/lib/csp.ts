@@ -19,7 +19,12 @@ export function contentSecurityPolicy(nonce?: string): string {
     "script-src 'self'",
     // 'strict-dynamic': the chunks Next's own (nonced) scripts load later
     // are trusted through them. Browsers that know it ignore 'self' then.
-    ...(nonce ? [`'nonce-${nonce}'`, "'strict-dynamic'"] : []),
+    // In preview iframe mode nginx injects `/_aistudio-iframe.js` without a
+    // nonce, so omit `'strict-dynamic'` in preview so `'self'` still permits
+    // the preview bridge script while un-nonced inline scripts stay blocked.
+    ...(nonce
+      ? [`'nonce-${nonce}'`, ...(allowPreviewIframe ? [] : ["'strict-dynamic'"])]
+      : []),
     // React's dev build uses eval for its error overlays; production never.
     ...(dev ? ["'unsafe-eval'"] : []),
   ].join(" ");

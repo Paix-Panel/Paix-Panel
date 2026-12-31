@@ -119,6 +119,47 @@ function applyMigrations(handle: Database.Database) {
       last_status   TEXT
     );
 
+    -- Database-only auto backup schedules & stored SQL archive history.
+    CREATE TABLE IF NOT EXISTS db_backup_schedules (
+      id                INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name              TEXT NOT NULL,
+      engine            TEXT NOT NULL DEFAULT 'all' CHECK(engine IN ('all', 'mariadb', 'postgres', 'panel')),
+      databases_json    TEXT NOT NULL DEFAULT '[]',
+      interval_minutes  INTEGER NOT NULL DEFAULT 1440,
+      retention_count   INTEGER NOT NULL DEFAULT 7,
+      enabled           INTEGER NOT NULL DEFAULT 1,
+      last_run_at       TEXT,
+      next_run_at       TEXT NOT NULL,
+      last_status       TEXT,
+      last_message      TEXT,
+      created_at        TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_db_backup_schedules_due
+      ON db_backup_schedules (enabled, next_run_at);
+    CREATE INDEX IF NOT EXISTS idx_db_backup_schedules_user
+      ON db_backup_schedules (user_id);
+
+    CREATE TABLE IF NOT EXISTS db_backup_archives (
+      id              TEXT PRIMARY KEY,
+      schedule_id     INTEGER REFERENCES db_backup_schedules(id) ON DELETE SET NULL,
+      user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      trigger_type    TEXT NOT NULL DEFAULT 'auto' CHECK(trigger_type IN ('auto', 'manual')),
+      engine          TEXT NOT NULL CHECK(engine IN ('mariadb', 'postgres', 'panel')),
+      databases_json  TEXT NOT NULL DEFAULT '[]',
+      file_name       TEXT NOT NULL,
+      storage_mode    TEXT NOT NULL DEFAULT 'local' CHECK(storage_mode IN ('local', 'drive')),
+      storage_path    TEXT NOT NULL,
+      size_bytes      INTEGER NOT NULL DEFAULT 0,
+      status          TEXT NOT NULL DEFAULT 'ok' CHECK(status IN ('ok', 'error')),
+      summary         TEXT NOT NULL DEFAULT '',
+      created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_db_backup_archives_user_created
+      ON db_backup_archives (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_db_backup_archives_schedule_created
+      ON db_backup_archives (schedule_id, engine, created_at DESC);
+
     CREATE TABLE IF NOT EXISTS notifications (
       id        INTEGER PRIMARY KEY AUTOINCREMENT,
       channel   TEXT NOT NULL,

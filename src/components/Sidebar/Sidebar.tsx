@@ -7,6 +7,7 @@ import BoltMark from "@/components/BoltMark/BoltMark";
 import NavIcon, { type NavIconName } from "./NavIcon";
 import { Globe, LayoutGrid, Package, Server, ShieldCheck, Sliders } from "lucide-react";
 import {
+  hasAnyPermission,
   hasPermission,
   isAdminRole,
   isSuperAdmin,
@@ -21,8 +22,10 @@ type NavItem = {
   label: string;
   icon: NavIconName;
   lucide?: "package" | "vps" | "hosting" | "whm" | "cpanel" | "edge";
-  /** Required module permission. If omitted, checked via `adminOnly` / `superAdminOnly` / `roles`. */
+  /** Required module permission. If omitted, checked via `perms` / `adminOnly` / `superAdminOnly` / `roles`. */
   perm?: PermissionKey;
+  /** Any of these module permissions grants access. */
+  perms?: PermissionKey[];
   /** Strictly requires admin or super_admin role. */
   adminOnly?: boolean;
   /** Strictly requires super_admin role. */
@@ -111,7 +114,7 @@ const SECTIONS: { group: string; items: NavItem[] }[] = [
       { href: "/mailboxes", label: "Mailboxes", icon: "mailboxes", perm: "mail" },
       { href: "/mailboxes/webmail", label: "Webmail", icon: "webmail", perm: "mail" },
       { href: "/databases", label: "Databases", icon: "databases", perm: "databases" },
-      { href: "/backups", label: "Backups", icon: "backups", perm: "backups" },
+      { href: "/backups", label: "Backups", icon: "backups", perms: ["backups", "databases"] },
     ],
   },
   {
@@ -157,6 +160,7 @@ export default function Sidebar({ role, permissions }: Props) {
           if (item.superAdminOnly) return isSuperAdmin(role);
           if (item.roles) return item.roles.includes(role);
           if (item.adminOnly) return isAdminRole(role);
+          if (item.perms) return hasAnyPermission(view, item.perms);
           if (item.perm) return hasPermission(view, item.perm);
           return true;
         })
